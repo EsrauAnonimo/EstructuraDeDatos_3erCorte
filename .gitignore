@@ -4,11 +4,9 @@ __pycache__/
 .idea/
 .vscode/
 *.log
-Taller3_AVL/python/data.json
-Taller3_AVL/python/data.json.bak
 *.bak
-
 *.exe
 *.o
+Taller3_AVL/python/data.json
 Taller3_AVL/cpp/EV_LG
 Parcial3_Grafos/cpp/PERA_LG

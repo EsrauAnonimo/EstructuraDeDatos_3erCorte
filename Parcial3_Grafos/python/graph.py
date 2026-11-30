@@ -208,7 +208,7 @@ class Graph:
         """Retorna la lista de todas las aristas registradas."""
         edges = []
         for from_id in self.adj:
-            for to_id, edge in self.adj[from_id].items():
+            for edge in self.adj[from_id].values():
                 edges.append(dict(edge))
         return edges
 

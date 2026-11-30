@@ -53,12 +53,11 @@ EstructuraDeDatos_3erCorte/
 │   │   ├── styles.py                  # Paleta de colores y estilos QSS
 │   │   ├── requirements.txt           # Dependencias Python (PyQt6)
 │   │   └── data.json                  # Archivo de datos persistidos (generado en ejecución)
-│   ├── cpp/
-│   │   ├── README.md                  # Guía específica AVL en C++
-│   │   ├── EV_LG.cpp                  # Implementación completa AVL + TUI en C++17
-│   │   ├── Makefile                   # Reglas de compilación y ejecución
-│   │   └── datos_avl.json             # Archivo de persistencia JSON v1 para C++
-│   └── docs/                          # Carpeta para entregables Word/PDF del Taller 3
+│   └── cpp/
+│       ├── README.md                  # Guía específica AVL en C++
+│       ├── EV_LG.cpp                  # Implementación completa AVL + TUI en C++17
+│       ├── Makefile                   # Reglas de compilación y ejecución
+│       └── datos_avl.json             # Archivo de persistencia JSON v1 para C++
 └── Parcial3_Grafos/                   # Entrega 2: Grafos PERA
     ├── python/
     │   ├── README.md                  # Guía específica PERA en Python
@@ -76,9 +75,8 @@ EstructuraDeDatos_3erCorte/
     │   ├── styles.py                  # Paleta de colores y QSS de PERA
     │   ├── graph_data.json            # Base de datos real (12 ciudades, 38 aristas)
     │   └── requirements.txt           # Dependencias Python (PyQt6, WebEngine, etc.)
-    ├── cpp/
-    │   └── README.md                  # Guía e instrucciones C++ (carpeta reservada)
-    └── docs/                          # Carpeta para entregables Word/PDF del Parcial 3
+    └── cpp/
+        └── README.md                  # Guía e instrucciones C++ (carpeta reservada)
 ```
 
 ---

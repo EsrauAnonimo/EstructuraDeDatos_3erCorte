@@ -8,9 +8,8 @@ CYAN = "#0EA5E9"
 BG = "#F1F5F9"
 PANEL = "#FFFFFF"
 TEXT = "#0F172A"
-MUTED = "#64748B"
 
-# Colores para el dibujo del árbol en Graphviz
+# Colores para el dibujo del árbol en TreeCanvas (QPainter)
 NODE_ACTIVE_FILL = "#EFF6FF"
 NODE_ACTIVE_BORDER = "#2563EB"
 NODE_ACTIVE_TEXT = "#0F172A"
