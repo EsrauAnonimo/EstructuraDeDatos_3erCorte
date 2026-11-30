@@ -12,13 +12,32 @@
 
 #include <algorithm>
 #include <cctype>
+#include <cstdlib>
 #include <fstream>
 #include <iomanip>
 #include <iostream>
+#include <limits>
 #include <sstream>
 #include <string>
 #include <utility>
 #include <vector>
+
+#ifdef _WIN32
+#ifndef NOMINMAX
+#define NOMINMAX
+#endif
+#include <windows.h>
+#else
+#include <sys/ioctl.h>
+#include <unistd.h>
+#endif
+
+void limpiarPantalla();
+void gotoxy(int x, int y);
+void ocultarCursor();
+void mostrarCursor();
+int anchoConsola();
+int altoConsola();
 
 enum TipoRotacion { NINGUNA, LL, RR, LR, RL };
 
@@ -512,6 +531,31 @@ private:
         return n == nullptr ? 0 : 1 + contarRec(n->izq) + contarRec(n->der);
     }
 
+    void dibujarArbolRec(Nodo* n, int x, int& fila, int nivel, int limiteY) const {
+        if (n == nullptr || fila > limiteY) {
+            return;
+        }
+        dibujarArbolRec(n->der, x, fila, nivel + 1, limiteY);
+        if (fila <= limiteY) {
+            const int columna = x + nivel * 4;
+            gotoxy(columna, fila++);
+            if (nivel > 0) {
+                std::cout << "+-- ";
+            }
+            const int balance = factorBalance(n);
+            std::ostringstream etiqueta;
+            if (!n->activo) {
+                etiqueta << '[' << n->clave << ' ';
+                etiqueta << (balance > 0 ? "+" : "") << balance << ']';
+            } else {
+                etiqueta << n->clave << " ["
+                         << (balance > 0 ? "+" : "") << balance << ']';
+            }
+            std::cout << etiqueta.str();
+        }
+        dibujarArbolRec(n->izq, x, fila, nivel + 1, limiteY);
+    }
+
 public:
     ArbolAVL() : raiz(nullptr) {}
 
@@ -710,181 +754,355 @@ public:
     Nodo* getRaiz() const {
         return raiz;
     }
-};
 
-int main() {
-    ArbolAVL arbol;
-    int opcion = -1;
-
-    char respuestaCarga = '\0';
-    while (respuestaCarga != 's' && respuestaCarga != 'S'
-           && respuestaCarga != 'n' && respuestaCarga != 'N') {
-        std::cout << "\u00bfDesea cargar los datos del archivo? (s/n): ";
-        if (!(std::cin >> respuestaCarga)) {
-            if (std::cin.eof()) {
-                return 0;
-            }
-            std::cin.clear();
-            std::cin.ignore(10000, '\n');
-            continue;
-        }
-    }
-    if (respuestaCarga == 's' || respuestaCarga == 'S') {
-        if (arbol.cargarJSON("datos_avl.json")) {
-            std::cout << "Datos cargados desde datos_avl.json ("
-                      << arbol.cantidadNodos() << " nodos).\n";
-        } else {
-            std::cout << "No se pudo cargar. Se inicia con arbol vacio.\n";
-        }
-    } else {
-        std::cout << "Se inicia sin datos.\n";
+    void dibujarArbol(Nodo* n, int x, int y, int nivel) const {
+        int fila = y;
+        dibujarArbolRec(n, x, fila, nivel, altoConsola() - 9);
     }
 
-    const auto leerClave = [](const std::string& mensaje, int& clave) {
-        std::cout << mensaje;
-        if (std::cin >> clave) {
-            return true;
-        }
-        if (!std::cin.eof()) {
-            std::cin.clear();
-            std::cin.ignore(10000, '\n');
-            std::cout << "Clave no valida.\n";
-        }
-        return false;
-    };
-
-    const auto imprimirClaves = [](const std::string& titulo,
-                                   const std::vector<int>& claves) {
-        std::cout << titulo;
-        for (int clave : claves) {
-            std::cout << ' ' << clave;
-        }
-        std::cout << '\n';
-    };
-
-    while (opcion != 0) {
-        std::cout << "\n=== PRUEBA NUCLEO AVL ===\n"
-                  << "1) Insertar clave + valor\n"
-                  << "2) Eliminar clave\n"
-                  << "3) Desactivar clave\n"
-                  << "4) Activar clave\n"
-                  << "5) Buscar clave\n"
-                  << "6) Modificar clave (vieja -> nueva con valor nuevo)\n"
-                  << "7) Mostrar recorridos\n"
-                  << "8) Mostrar altura del arbol\n"
-                  << "9) Mostrar log de rotaciones\n"
-                  << "10) Limpiar log\n"
-                  << "11) Guardar en datos_avl.json\n"
-                  << "12) Cargar desde datos_avl.json\n"
-                  << "0) Salir\n"
-                  << "Opcion: ";
-
-        if (!(std::cin >> opcion)) {
-            if (std::cin.eof()) {
-                break;
+    void dibujarRecorridos(const ArbolAVL& arbol, int x, int y) const {
+        const auto escribir = [x](int fila, const std::string& titulo,
+                                  const std::vector<std::pair<int, bool>>& nodos) {
+            gotoxy(x, fila);
+            std::cout << titulo;
+            if (nodos.empty()) {
+                std::cout << "(vacio)";
+                return;
             }
-            std::cin.clear();
-            std::cin.ignore(10000, '\n');
-            std::cout << "Entrada no valida.\n";
-            continue;
-        }
-
-        if (opcion == 1) {
-            int clave = 0;
-            std::string valor;
-            if (!leerClave("Clave: ", clave)) {
-                continue;
-            }
-            std::cout << "Valor: ";
-            std::cin >> std::ws;
-            std::getline(std::cin, valor);
-            arbol.insertar(clave, valor);
-        } else if (opcion == 2) {
-            int clave = 0;
-            if (!leerClave("Clave a eliminar: ", clave)) {
-                continue;
-            }
-            if (arbol.eliminar(clave)) {
-                std::cout << "Clave " << clave << " eliminada.\n";
-            }
-        } else if (opcion == 3 || opcion == 4) {
-            int clave = 0;
-            if (!leerClave("Clave: ", clave)) {
-                continue;
-            }
-            if (opcion == 3) {
-                arbol.desactivar(clave);
-            } else {
-                arbol.activar(clave);
-            }
-        } else if (opcion == 5) {
-            int clave = 0;
-            if (!leerClave("Clave a buscar: ", clave)) {
-                continue;
-            }
-            Nodo* encontrado = arbol.buscar(clave);
-            if (encontrado != nullptr) {
-                std::cout << "Encontrado: clave " << encontrado->clave
-                          << ", valor " << encontrado->valor << ".\n";
-            } else {
-                std::cout << "La clave no existe o esta inactiva.\n";
-            }
-        } else if (opcion == 6) {
-            int claveVieja = 0;
-            int claveNueva = 0;
-            if (!leerClave("Clave actual: ", claveVieja)
-                || !leerClave("Clave nueva: ", claveNueva)) {
-                continue;
-            }
-            std::string valorNuevo;
-            std::cout << "Valor nuevo (vacio conserva el actual): ";
-            std::cin.ignore(10000, '\n');
-            std::getline(std::cin, valorNuevo);
-            arbol.modificar(claveVieja, claveNueva, valorNuevo);
-        } else if (opcion == 7) {
-            imprimirClaves("Pre-orden: ", arbol.preOrden());
-            const std::vector<std::pair<int, bool>> inorden = arbol.inOrdenConEstado();
-            std::cout << "In-orden:  ";
-            for (const auto& nodo : inorden) {
+            for (const auto& nodo : nodos) {
                 if (!nodo.second) {
                     std::cout << " [" << nodo.first << ']';
                 } else {
                     std::cout << ' ' << nodo.first;
                 }
             }
-            std::cout << '\n';
-            imprimirClaves("Post-orden:", arbol.postOrden());
-        } else if (opcion == 8) {
-            std::cout << "Altura del arbol: " << arbol.alturaArbol() << '\n';
-        } else if (opcion == 9) {
-            const std::vector<std::string>& log = arbol.getLogRotaciones();
-            if (log.empty()) {
-                std::cout << "No hay rotaciones registradas.\n";
-            } else {
-                for (const std::string& evento : log) {
-                    std::cout << evento << '\n';
-                }
-            }
-        } else if (opcion == 10) {
-            arbol.limpiarLog();
-            std::cout << "Log de rotaciones limpiado.\n";
-        } else if (opcion == 11) {
-            if (arbol.guardarJSON("datos_avl.json")) {
-                std::cout << "Guardado correctamente (" << arbol.cantidadNodos()
-                          << " nodos).\n";
-            }
-        } else if (opcion == 12) {
-            if (arbol.cargarJSON("datos_avl.json")) {
-                std::cout << "Datos cargados desde datos_avl.json ("
-                          << arbol.cantidadNodos() << " nodos).\n";
-            } else {
-                std::cout << "No se pudo cargar. Se inicia con arbol vacio.\n";
-            }
-        } else if (opcion != 0) {
-            std::cout << "Opcion no valida.\n";
+        };
+
+        gotoxy(x, y);
+        std::cout << "--- RECORRIDOS ---";
+        escribir(y + 1, "Pre-orden  :", arbol.preOrdenConEstado());
+        escribir(y + 2, "In-orden   :", arbol.inOrdenConEstado());
+        escribir(y + 3, "Post-orden :", arbol.postOrdenConEstado());
+    }
+};
+
+void limpiarPantalla() {
+#ifdef _WIN32
+    std::system("cls");
+#else
+    std::cout << "\033[2J\033[H" << std::flush;
+#endif
+}
+
+void gotoxy(int x, int y) {
+#ifdef _WIN32
+    HANDLE consola = GetStdHandle(STD_OUTPUT_HANDLE);
+    COORD posicion{static_cast<SHORT>(std::max(0, x - 1)),
+                   static_cast<SHORT>(std::max(0, y - 1))};
+    SetConsoleCursorPosition(consola, posicion);
+#else
+    std::cout << "\033[" << std::max(1, y) << ';' << std::max(1, x) << 'H';
+#endif
+}
+
+void ocultarCursor() {
+#ifdef _WIN32
+    HANDLE consola = GetStdHandle(STD_OUTPUT_HANDLE);
+    CONSOLE_CURSOR_INFO cursor{};
+    if (GetConsoleCursorInfo(consola, &cursor)) {
+        cursor.bVisible = FALSE;
+        SetConsoleCursorInfo(consola, &cursor);
+    }
+#else
+    std::cout << "\033[?25l" << std::flush;
+#endif
+}
+
+void mostrarCursor() {
+#ifdef _WIN32
+    HANDLE consola = GetStdHandle(STD_OUTPUT_HANDLE);
+    CONSOLE_CURSOR_INFO cursor{};
+    if (GetConsoleCursorInfo(consola, &cursor)) {
+        cursor.bVisible = TRUE;
+        SetConsoleCursorInfo(consola, &cursor);
+    }
+#else
+    std::cout << "\033[?25h" << std::flush;
+#endif
+}
+
+int anchoConsola() {
+#ifdef _WIN32
+    CONSOLE_SCREEN_BUFFER_INFO info{};
+    if (GetConsoleScreenBufferInfo(GetStdHandle(STD_OUTPUT_HANDLE), &info)) {
+        return static_cast<int>(info.srWindow.Right - info.srWindow.Left + 1);
+    }
+#else
+    const char* columnas = std::getenv("COLUMNS");
+    if (columnas != nullptr) {
+        try {
+            const int valor = std::stoi(columnas);
+            if (valor > 0) return valor;
+        } catch (...) {
+        }
+    }
+    winsize tamano{};
+    if (ioctl(STDOUT_FILENO, TIOCGWINSZ, &tamano) == 0 && tamano.ws_col > 0) {
+        return static_cast<int>(tamano.ws_col);
+    }
+#endif
+    return 120;
+}
+
+int altoConsola() {
+#ifdef _WIN32
+    CONSOLE_SCREEN_BUFFER_INFO info{};
+    if (GetConsoleScreenBufferInfo(GetStdHandle(STD_OUTPUT_HANDLE), &info)) {
+        return static_cast<int>(info.srWindow.Bottom - info.srWindow.Top + 1);
+    }
+#else
+    const char* filas = std::getenv("LINES");
+    if (filas != nullptr) {
+        try {
+            const int valor = std::stoi(filas);
+            if (valor > 0) return valor;
+        } catch (...) {
+        }
+    }
+    winsize tamano{};
+    if (ioctl(STDOUT_FILENO, TIOCGWINSZ, &tamano) == 0 && tamano.ws_row > 0) {
+        return static_cast<int>(tamano.ws_row);
+    }
+#endif
+    return 30;
+}
+
+int main() {
+    ArbolAVL arbol;
+#ifdef _WIN32
+    SetConsoleOutputCP(CP_UTF8);
+#endif
+    char respuestaCarga = '\0';
+    std::string estado = "Se inicia sin datos.";
+    while (respuestaCarga != 's' && respuestaCarga != 'S'
+           && respuestaCarga != 'n' && respuestaCarga != 'N') {
+        std::cout << "¿Cargar datos del archivo? (s/n): " << std::flush;
+        if (!(std::cin >> respuestaCarga)) {
+            if (std::cin.eof()) return 0;
+            std::cin.clear();
+            std::cin.ignore(std::numeric_limits<std::streamsize>::max(), '\n');
+            continue;
+        }
+    }
+    if (respuestaCarga == 's' || respuestaCarga == 'S') {
+        if (arbol.cargarJSON("datos_avl.json")) {
+            estado = "Datos cargados desde datos_avl.json ("
+                     + std::to_string(arbol.cantidadNodos()) + " nodos).";
+        } else {
+            estado = "No se pudo cargar. Se inicia con arbol vacio.";
         }
     }
 
-    std::cout << "Fin de la prueba.\n";
+    ocultarCursor();
+    const int alto = altoConsola();
+    const int menuY = std::max(12, alto - 8);
+    const int panelX = anchoConsola() >= 120 ? 75 : std::max(45, anchoConsola() / 2);
+    std::vector<std::size_t> resaltadas;
+
+    const auto capturarSalida = [](const auto& accion) {
+        std::ostringstream captura;
+        std::streambuf* anterior = std::cout.rdbuf(captura.rdbuf());
+        accion();
+        std::cout.rdbuf(anterior);
+        std::string texto = captura.str();
+        while (!texto.empty() && (texto.back() == '\n' || texto.back() == '\r')) {
+            texto.pop_back();
+        }
+        return texto;
+    };
+
+    const auto dibujar = [&]() {
+        const int ancho = anchoConsola();
+        for (int fila = 3; fila < menuY - 1; ++fila) {
+            gotoxy(2, fila);
+            std::cout << std::string(static_cast<std::size_t>(std::max(1, panelX - 3)), ' ');
+            gotoxy(panelX, fila);
+            std::cout << std::string(static_cast<std::size_t>(std::max(1, ancho - panelX)), ' ');
+        }
+        for (int fila = menuY - 1; fila <= alto; ++fila) {
+            gotoxy(1, fila);
+            std::cout << std::string(static_cast<std::size_t>(std::max(1, ancho - 1)), ' ');
+        }
+        gotoxy(2, 1);
+        std::cout << "PAA - ARBOLES AVL - Universidad Popular del Cesar";
+        gotoxy(2, 2);
+        std::cout << std::string(static_cast<std::size_t>(std::max(10, anchoConsola() - 4)), '-');
+
+        gotoxy(2, 3);
+        if (arbol.vacio()) {
+            std::cout << "(arbol vacio)";
+        } else {
+            arbol.dibujarArbol(arbol.getRaiz(), 2, 3, 0);
+        }
+        arbol.dibujarRecorridos(arbol, panelX, 3);
+
+        gotoxy(panelX, 8);
+        std::cout << "--- ROTACIONES RECIENTES ---";
+        const auto& log = arbol.getLogRotaciones();
+        const std::size_t inicio = log.size() > 5 ? log.size() - 5 : 0;
+        int fila = 9;
+        for (std::size_t i = inicio; i < log.size() && fila < menuY - 2; ++i, ++fila) {
+            gotoxy(panelX, fila);
+            if (std::find(resaltadas.begin(), resaltadas.end(), i) != resaltadas.end()) {
+                std::cout << ">> ";
+            } else {
+                std::cout << "   ";
+            }
+            std::cout << log[i];
+        }
+
+        gotoxy(2, menuY - 1);
+        std::cout << "Estado: " << estado;
+        gotoxy(2, menuY);
+        std::cout << "[1]Insertar [2]Eliminar [3]Desactivar [4]Activar [5]Buscar [6]Modificar";
+        gotoxy(2, menuY + 1);
+        std::cout << "[7]Guardar [8]Cargar [9]Limpiar log [0]Salir";
+        gotoxy(2, menuY + 2);
+        std::cout << "Opcion: " << std::flush;
+    };
+
+    int opcion = -1;
+    limpiarPantalla();
+    ocultarCursor();
+    while (opcion != 0) {
+        resaltadas.clear();
+        dibujar();
+        mostrarCursor();
+        if (!(std::cin >> opcion)) {
+            if (std::cin.eof()) break;
+            std::cin.clear();
+            std::cin.ignore(std::numeric_limits<std::streamsize>::max(), '\n');
+            estado = "Opcion invalida.";
+            ocultarCursor();
+            continue;
+        }
+        const int lineaDatos = std::min(alto, menuY + 4);
+        const auto pedirEntero = [&](const std::string& mensaje, int& valor) {
+            gotoxy(2, lineaDatos);
+            std::cout << mensaje << std::flush;
+            return static_cast<bool>(std::cin >> valor);
+        };
+        const auto limpiarEntrada = []() {
+            std::cin.ignore(std::numeric_limits<std::streamsize>::max(), '\n');
+        };
+        if (opcion == 1 || opcion == 2) {
+            const std::size_t logAnterior = arbol.getLogRotaciones().size();
+            int clave = 0;
+            if (!pedirEntero(opcion == 1 ? "Clave a insertar: " : "Clave a eliminar: ", clave)) {
+                if (std::cin.eof()) break;
+                std::cin.clear();
+                limpiarEntrada();
+                estado = "Clave invalida.";
+                ocultarCursor();
+                continue;
+            }
+            std::string valor;
+            if (opcion == 1) {
+                limpiarEntrada();
+                gotoxy(2, lineaDatos + 1);
+                std::cout << "Valor: " << std::flush;
+                std::getline(std::cin, valor);
+            } else {
+                limpiarEntrada();
+            }
+            const std::string mensajeOperacion = capturarSalida([&]() {
+                if (opcion == 1) arbol.insertar(clave, valor);
+                else arbol.eliminar(clave);
+            });
+            const auto& log = arbol.getLogRotaciones();
+            ocultarCursor();
+            for (std::size_t i = logAnterior; i < log.size(); ++i) {
+                resaltadas.assign(1, i);
+                estado = ">> " + log[i];
+                dibujar();
+#ifdef _WIN32
+                Sleep(1000);
+#else
+                usleep(1000000);
+#endif
+            }
+            resaltadas.clear();
+            estado = mensajeOperacion;
+        } else if (opcion == 3 || opcion == 4) {
+            int clave = 0;
+            if (!pedirEntero("Clave: ", clave)) {
+                if (std::cin.eof()) break;
+                std::cin.clear(); limpiarEntrada(); estado = "Clave invalida.";
+            } else {
+                limpiarEntrada();
+                estado = capturarSalida([&]() {
+                    if (opcion == 3) arbol.desactivar(clave);
+                    else arbol.activar(clave);
+                });
+            }
+        } else if (opcion == 5) {
+            int clave = 0;
+            if (!pedirEntero("Clave a buscar: ", clave)) {
+                if (std::cin.eof()) break;
+                std::cin.clear(); limpiarEntrada(); estado = "Clave invalida.";
+            } else {
+                limpiarEntrada();
+                Nodo* encontrado = arbol.buscar(clave);
+                estado = encontrado == nullptr
+                    ? "La clave no existe o esta inactiva."
+                    : "Encontrado: clave " + std::to_string(encontrado->clave)
+                      + ", valor " + encontrado->valor + ".";
+            }
+        } else if (opcion == 6) {
+            int vieja = 0;
+            int nueva = 0;
+            if (!pedirEntero("Clave actual: ", vieja)) {
+                if (std::cin.eof()) break;
+                std::cin.clear(); limpiarEntrada(); estado = "Clave invalida.";
+            } else {
+                limpiarEntrada();
+                gotoxy(2, lineaDatos + 1); std::cout << "Clave nueva: " << std::flush;
+                if (!(std::cin >> nueva)) {
+                    if (std::cin.eof()) break;
+                    std::cin.clear(); limpiarEntrada(); estado = "Clave invalida.";
+                } else {
+                    limpiarEntrada();
+                    gotoxy(2, lineaDatos + 2);
+                    std::cout << "Valor nuevo (vacio conserva): " << std::flush;
+                    std::string valor;
+                    std::getline(std::cin, valor);
+                    estado = capturarSalida([&]() { arbol.modificar(vieja, nueva, valor); });
+                }
+            }
+        } else if (opcion == 7) {
+            if (arbol.guardarJSON("datos_avl.json")) {
+                estado = "Guardado correctamente (" + std::to_string(arbol.cantidadNodos()) + " nodos).";
+            } else {
+                estado = "Error al guardar datos_avl.json.";
+            }
+        } else if (opcion == 8) {
+            if (arbol.cargarJSON("datos_avl.json")) {
+                estado = "Datos cargados desde datos_avl.json ("
+                         + std::to_string(arbol.cantidadNodos()) + " nodos).";
+            } else {
+                estado = "No se pudo cargar. Se inicia con arbol vacio.";
+            }
+        } else if (opcion == 9) {
+            arbol.limpiarLog();
+            estado = "Log de rotaciones limpiado.";
+        } else if (opcion != 0) {
+            estado = "Opcion invalida.";
+        }
+        ocultarCursor();
+    }
+
+    mostrarCursor();
+    limpiarPantalla();
+    std::cout << "Gracias por usar el programa de arboles AVL.\n";
     return 0;
 }
