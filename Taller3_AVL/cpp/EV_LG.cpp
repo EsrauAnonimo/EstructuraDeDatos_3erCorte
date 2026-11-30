@@ -11,8 +11,11 @@
  */
 
 #include <algorithm>
+#include <cctype>
+#include <fstream>
 #include <iomanip>
 #include <iostream>
+#include <sstream>
 #include <string>
 #include <utility>
 #include <vector>
@@ -33,6 +36,12 @@ struct Nodo {
 
 class ArbolAVL {
 private:
+    struct RegistroJSON {
+        int clave;
+        std::string valor;
+        bool activo;
+    };
+
     Nodo* raiz;
     std::vector<std::string> logRotaciones;
 
@@ -207,6 +216,302 @@ private:
         return claves;
     }
 
+    void guardarRec(std::ostream& out, Nodo* n, bool& primero) const {
+        if (n == nullptr) {
+            return;
+        }
+        if (!primero) {
+            out << ",\n";
+        }
+        primero = false;
+        out << "    {\"clave\": " << n->clave << ", \"valor\": \"";
+        for (char caracter : n->valor) {
+            switch (caracter) {
+                case '"': out << "\\\""; break;
+                case '\\': out << "\\\\"; break;
+                case '\b': out << "\\b"; break;
+                case '\f': out << "\\f"; break;
+                case '\n': out << "\\n"; break;
+                case '\r': out << "\\r"; break;
+                case '\t': out << "\\t"; break;
+                default:
+                    if (static_cast<unsigned char>(caracter) < 0x20) {
+                        const char digitos[] = "0123456789abcdef";
+                        const unsigned char codigo = static_cast<unsigned char>(caracter);
+                        out << "\\u00" << digitos[codigo >> 4] << digitos[codigo & 0x0F];
+                    } else {
+                        out << caracter;
+                    }
+            }
+        }
+        out << "\", \"activo\": " << (n->activo ? "true" : "false") << '}';
+        guardarRec(out, n->izq, primero);
+        guardarRec(out, n->der, primero);
+    }
+
+    static void saltarEspacios(const std::string& texto, std::size_t& posicion) {
+        while (posicion < texto.size()
+               && std::isspace(static_cast<unsigned char>(texto[posicion])) != 0) {
+            ++posicion;
+        }
+    }
+
+    static bool consumir(const std::string& texto, std::size_t& posicion, char esperado) {
+        saltarEspacios(texto, posicion);
+        if (posicion >= texto.size() || texto[posicion] != esperado) {
+            return false;
+        }
+        ++posicion;
+        return true;
+    }
+
+    static bool leerHex4(const std::string& texto, std::size_t& posicion,
+                         unsigned int& codigo) {
+        if (posicion + 4 > texto.size()) return false;
+        codigo = 0;
+        for (int i = 0; i < 4; ++i) {
+            const char digito = texto[posicion++];
+            codigo <<= 4;
+            if (digito >= '0' && digito <= '9') codigo += static_cast<unsigned int>(digito - '0');
+            else if (digito >= 'a' && digito <= 'f') codigo += static_cast<unsigned int>(digito - 'a' + 10);
+            else if (digito >= 'A' && digito <= 'F') codigo += static_cast<unsigned int>(digito - 'A' + 10);
+            else return false;
+        }
+        return true;
+    }
+
+    static void agregarUTF8(std::string& resultado, unsigned int codigo) {
+        if (codigo <= 0x7F) {
+            resultado.push_back(static_cast<char>(codigo));
+        } else if (codigo <= 0x7FF) {
+            resultado.push_back(static_cast<char>(0xC0 | (codigo >> 6)));
+            resultado.push_back(static_cast<char>(0x80 | (codigo & 0x3F)));
+        } else if (codigo <= 0xFFFF) {
+            resultado.push_back(static_cast<char>(0xE0 | (codigo >> 12)));
+            resultado.push_back(static_cast<char>(0x80 | ((codigo >> 6) & 0x3F)));
+            resultado.push_back(static_cast<char>(0x80 | (codigo & 0x3F)));
+        } else {
+            resultado.push_back(static_cast<char>(0xF0 | (codigo >> 18)));
+            resultado.push_back(static_cast<char>(0x80 | ((codigo >> 12) & 0x3F)));
+            resultado.push_back(static_cast<char>(0x80 | ((codigo >> 6) & 0x3F)));
+            resultado.push_back(static_cast<char>(0x80 | (codigo & 0x3F)));
+        }
+    }
+
+    static bool leerCadenaJSON(const std::string& texto, std::size_t& posicion,
+                               std::string& resultado) {
+        if (!consumir(texto, posicion, '"')) {
+            return false;
+        }
+        resultado.clear();
+        while (posicion < texto.size()) {
+            const char caracter = texto[posicion++];
+            if (caracter == '"') {
+                return true;
+            }
+            if (caracter != '\\') {
+                if (static_cast<unsigned char>(caracter) < 0x20) {
+                    return false;
+                }
+                resultado.push_back(caracter);
+                continue;
+            }
+            if (posicion >= texto.size()) {
+                return false;
+            }
+            const char escape = texto[posicion++];
+            switch (escape) {
+                case '"': resultado.push_back('"'); break;
+                case '\\': resultado.push_back('\\'); break;
+                case '/': resultado.push_back('/'); break;
+                case 'b': resultado.push_back('\b'); break;
+                case 'f': resultado.push_back('\f'); break;
+                case 'n': resultado.push_back('\n'); break;
+                case 'r': resultado.push_back('\r'); break;
+                case 't': resultado.push_back('\t'); break;
+                case 'u': {
+                    unsigned int codigo = 0;
+                    if (!leerHex4(texto, posicion, codigo)) return false;
+                    if (codigo >= 0xD800 && codigo <= 0xDBFF) {
+                        if (posicion + 2 > texto.size() || texto[posicion] != '\\'
+                            || texto[posicion + 1] != 'u') return false;
+                        posicion += 2;
+                        unsigned int bajo = 0;
+                        if (!leerHex4(texto, posicion, bajo) || bajo < 0xDC00 || bajo > 0xDFFF) {
+                            return false;
+                        }
+                        codigo = 0x10000 + ((codigo - 0xD800) << 10) + (bajo - 0xDC00);
+                    } else if (codigo >= 0xDC00 && codigo <= 0xDFFF) {
+                        return false;
+                    }
+                    agregarUTF8(resultado, codigo);
+                    break;
+                }
+                default: return false;
+            }
+        }
+        return false;
+    }
+
+    static bool leerEnteroJSON(const std::string& texto, std::size_t& posicion, int& valor) {
+        saltarEspacios(texto, posicion);
+        const std::size_t inicio = posicion;
+        if (posicion < texto.size() && texto[posicion] == '-') {
+            ++posicion;
+        }
+        const std::size_t inicioDigitos = posicion;
+        while (posicion < texto.size() && texto[posicion] >= '0' && texto[posicion] <= '9') {
+            ++posicion;
+        }
+        if (posicion == inicioDigitos) {
+            return false;
+        }
+        try {
+            std::size_t usados = 0;
+            valor = std::stoi(texto.substr(inicio, posicion - inicio), &usados);
+            return usados == posicion - inicio;
+        } catch (...) {
+            return false;
+        }
+    }
+
+    static bool leerBooleanoJSON(const std::string& texto, std::size_t& posicion, bool& valor) {
+        saltarEspacios(texto, posicion);
+        if (texto.compare(posicion, 4, "true") == 0) {
+            posicion += 4;
+            valor = true;
+            return true;
+        }
+        if (texto.compare(posicion, 5, "false") == 0) {
+            posicion += 5;
+            valor = false;
+            return true;
+        }
+        return false;
+    }
+
+    static bool leerNodoJSON(const std::string& texto, std::size_t& posicion,
+                             RegistroJSON& registro) {
+        if (!consumir(texto, posicion, '{')) {
+            return false;
+        }
+        bool tieneClave = false;
+        bool tieneValor = false;
+        bool tieneActivo = false;
+        while (true) {
+            saltarEspacios(texto, posicion);
+            if (posicion < texto.size() && texto[posicion] == '}') {
+                ++posicion;
+                return tieneClave && tieneValor && tieneActivo;
+            }
+            std::string nombre;
+            if (!leerCadenaJSON(texto, posicion, nombre) || !consumir(texto, posicion, ':')) {
+                return false;
+            }
+            if (nombre == "clave" && !tieneClave) {
+                tieneClave = leerEnteroJSON(texto, posicion, registro.clave);
+                if (!tieneClave) return false;
+            } else if (nombre == "valor" && !tieneValor) {
+                tieneValor = leerCadenaJSON(texto, posicion, registro.valor);
+                if (!tieneValor) return false;
+            } else if (nombre == "activo" && !tieneActivo) {
+                tieneActivo = leerBooleanoJSON(texto, posicion, registro.activo);
+                if (!tieneActivo) return false;
+            } else {
+                return false;
+            }
+            saltarEspacios(texto, posicion);
+            if (posicion < texto.size() && texto[posicion] == ',') {
+                ++posicion;
+                saltarEspacios(texto, posicion);
+                if (posicion < texto.size() && texto[posicion] == '}') {
+                    ++posicion;
+                    return tieneClave && tieneValor && tieneActivo;
+                }
+            } else if (posicion < texto.size() && texto[posicion] == '}') {
+                ++posicion;
+                return tieneClave && tieneValor && tieneActivo;
+            } else {
+                return false;
+            }
+        }
+    }
+
+    static bool analizarJSON(const std::string& texto, std::vector<RegistroJSON>& registros) {
+        std::size_t posicion = 0;
+        if (!consumir(texto, posicion, '{')) return false;
+        bool tieneVersion = false;
+        bool tieneNodos = false;
+        while (true) {
+            saltarEspacios(texto, posicion);
+            if (posicion < texto.size() && texto[posicion] == '}') {
+                ++posicion;
+                break;
+            }
+            std::string nombre;
+            if (!leerCadenaJSON(texto, posicion, nombre) || !consumir(texto, posicion, ':')) {
+                return false;
+            }
+            if (nombre == "version" && !tieneVersion) {
+                int version = 0;
+                if (!leerEnteroJSON(texto, posicion, version) || version != 1) return false;
+                tieneVersion = true;
+            } else if (nombre == "nodos" && !tieneNodos) {
+                if (!consumir(texto, posicion, '[')) return false;
+                saltarEspacios(texto, posicion);
+                if (posicion < texto.size() && texto[posicion] == ']') {
+                    ++posicion;
+                } else {
+                    while (true) {
+                        RegistroJSON registro{};
+                        if (!leerNodoJSON(texto, posicion, registro)) return false;
+                        for (const RegistroJSON& previo : registros) {
+                            if (previo.clave == registro.clave) return false;
+                        }
+                        registros.push_back(registro);
+                        saltarEspacios(texto, posicion);
+                        if (posicion < texto.size() && texto[posicion] == ',') {
+                            ++posicion;
+                            saltarEspacios(texto, posicion);
+                            if (posicion < texto.size() && texto[posicion] == ']') {
+                                ++posicion;
+                                break;
+                            }
+                        } else if (posicion < texto.size() && texto[posicion] == ']') {
+                            ++posicion;
+                            break;
+                        } else {
+                            return false;
+                        }
+                    }
+                }
+                tieneNodos = true;
+            } else {
+                return false;
+            }
+            saltarEspacios(texto, posicion);
+            if (posicion < texto.size() && texto[posicion] == ',') {
+                ++posicion;
+                saltarEspacios(texto, posicion);
+                if (posicion < texto.size() && texto[posicion] == '}') {
+                    ++posicion;
+                    break;
+                }
+            } else if (posicion < texto.size() && texto[posicion] == '}') {
+                ++posicion;
+                break;
+            } else {
+                return false;
+            }
+        }
+        saltarEspacios(texto, posicion);
+        return tieneVersion && tieneNodos && posicion == texto.size();
+    }
+
+    int contarRec(Nodo* n) const {
+        return n == nullptr ? 0 : 1 + contarRec(n->izq) + contarRec(n->der);
+    }
+
 public:
     ArbolAVL() : raiz(nullptr) {}
 
@@ -332,6 +637,60 @@ public:
         return resultado;
     }
 
+    bool guardarJSON(const std::string& ruta) const {
+        std::ofstream archivo(ruta, std::ios::binary);
+        if (!archivo) {
+            std::cout << "No se pudo abrir " << ruta << " para escritura.\n";
+            return false;
+        }
+        archivo << "{\n  \"version\": 1,\n  \"nodos\": [\n";
+        bool primero = true;
+        guardarRec(archivo, raiz, primero);
+        archivo << "\n  ]\n}\n";
+        archivo.close();
+        if (!archivo) {
+            std::cout << "Error al escribir " << ruta << ".\n";
+            return false;
+        }
+        return true;
+    }
+
+    bool cargarJSON(const std::string& ruta) {
+        std::ifstream archivo(ruta, std::ios::binary);
+        if (!archivo) {
+            std::cout << "No se encontro " << ruta << ", se inicia vacio.\n";
+            return false;
+        }
+        std::stringstream contenido;
+        contenido << archivo.rdbuf();
+        if (archivo.bad()) {
+            std::cout << "Archivo " << ruta << " invalido, se inicia vacio.\n";
+            return false;
+        }
+
+        std::vector<RegistroJSON> registros;
+        if (!analizarJSON(contenido.str(), registros)) {
+            std::cout << "Archivo " << ruta << " invalido, se inicia vacio.\n";
+            return false;
+        }
+
+        liberar(raiz);
+        raiz = nullptr;
+        for (const RegistroJSON& registro : registros) {
+            raiz = insertarRec(raiz, registro.clave, registro.valor);
+            Nodo* insertado = buscarNodo(raiz, registro.clave);
+            if (insertado != nullptr) {
+                insertado->activo = registro.activo;
+            }
+        }
+        limpiarLog();
+        return true;
+    }
+
+    int cantidadNodos() const {
+        return contarRec(raiz);
+    }
+
     bool vacio() const {
         return raiz == nullptr;
     }
@@ -356,6 +715,30 @@ public:
 int main() {
     ArbolAVL arbol;
     int opcion = -1;
+
+    char respuestaCarga = '\0';
+    while (respuestaCarga != 's' && respuestaCarga != 'S'
+           && respuestaCarga != 'n' && respuestaCarga != 'N') {
+        std::cout << "\u00bfDesea cargar los datos del archivo? (s/n): ";
+        if (!(std::cin >> respuestaCarga)) {
+            if (std::cin.eof()) {
+                return 0;
+            }
+            std::cin.clear();
+            std::cin.ignore(10000, '\n');
+            continue;
+        }
+    }
+    if (respuestaCarga == 's' || respuestaCarga == 'S') {
+        if (arbol.cargarJSON("datos_avl.json")) {
+            std::cout << "Datos cargados desde datos_avl.json ("
+                      << arbol.cantidadNodos() << " nodos).\n";
+        } else {
+            std::cout << "No se pudo cargar. Se inicia con arbol vacio.\n";
+        }
+    } else {
+        std::cout << "Se inicia sin datos.\n";
+    }
 
     const auto leerClave = [](const std::string& mensaje, int& clave) {
         std::cout << mensaje;
@@ -391,6 +774,8 @@ int main() {
                   << "8) Mostrar altura del arbol\n"
                   << "9) Mostrar log de rotaciones\n"
                   << "10) Limpiar log\n"
+                  << "11) Guardar en datos_avl.json\n"
+                  << "12) Cargar desde datos_avl.json\n"
                   << "0) Salir\n"
                   << "Opcion: ";
 
@@ -483,6 +868,18 @@ int main() {
         } else if (opcion == 10) {
             arbol.limpiarLog();
             std::cout << "Log de rotaciones limpiado.\n";
+        } else if (opcion == 11) {
+            if (arbol.guardarJSON("datos_avl.json")) {
+                std::cout << "Guardado correctamente (" << arbol.cantidadNodos()
+                          << " nodos).\n";
+            }
+        } else if (opcion == 12) {
+            if (arbol.cargarJSON("datos_avl.json")) {
+                std::cout << "Datos cargados desde datos_avl.json ("
+                          << arbol.cantidadNodos() << " nodos).\n";
+            } else {
+                std::cout << "No se pudo cargar. Se inicia con arbol vacio.\n";
+            }
         } else if (opcion != 0) {
             std::cout << "Opcion no valida.\n";
         }
