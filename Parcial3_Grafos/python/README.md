@@ -36,6 +36,17 @@ cd Parcial3_Grafos/python
 python graph.py
 ```
 
-## Próximos pasos
+## Mapa real de la red
 
-La interfaz gráfica interactiva en PyQt6, el visualizador con Folium / QWebEngineView y el dashboard de comparación de rutas serán integrados en la siguiente entrega.
+En la pestaña **Rutas** puedes elegir entre dos vistas:
+
+- **Mapa real**: el grafo se dibuja sobre un mapa de Colombia. Usa Leaflet con mosaicos de Esri (vistas Mapa, Claro, Satélite, Relieve y Oscuro) y **no necesita clave de API**. Cada arista sigue la carretera real y la ruta de Dijkstra se resalta en azul, con origen (A) y destino (B). Clic izquierdo en una ciudad: origen. Clic derecho: destino.
+- **Grafo**: la vista esquemática de nodos y aristas hecha con matplotlib.
+
+El trazado de cada carretera viene de OSRM (OpenStreetMap) y se guarda en `road_geometry.json`, así que no se consulta internet cada vez. Si agregas una ciudad o una conexión, el trazado nuevo se descarga solo, en segundo plano. Para recalcular a mano los tramos que falten:
+
+```powershell
+python Parcial3_Grafos/python/road_geometry.py
+```
+
+El mapa real necesita conexión a internet. Sin conexión, la aplicación pasa sola a la vista **Grafo**.
