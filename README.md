@@ -42,6 +42,7 @@ EstructuraDeDatos_3erCorte/
 │   └── especificacion_tecnica.md      # Documento Técnico unificado (UML en Mermaid)
 ├── Taller3_AVL/                       # Entrega 1: Árboles AVL (PAA)
 │   ├── python/
+│   │   ├── README.md                  # Guía específica AVL en Python
 │   │   ├── main.py                    # Punto de entrada PyQt6 (carga con/sin datos)
 │   │   ├── avl.py                     # Estructura AVLTree, Node, rotaciones y trazas
 │   │   ├── gui.py                     # Ventana principal y controles interactivos
@@ -51,12 +52,14 @@ EstructuraDeDatos_3erCorte/
 │   │   ├── requirements.txt           # Dependencias Python (PyQt6)
 │   │   └── data.json                  # Archivo de datos persistidos (generado en ejecución)
 │   ├── cpp/
+│   │   ├── README.md                  # Guía específica AVL en C++
 │   │   ├── EV_LG.cpp                  # Implementación completa AVL + TUI en C++17
 │   │   ├── Makefile                   # Reglas de compilación y ejecución
 │   │   └── datos_avl.json             # Archivo de persistencia JSON v1 para C++
 │   └── docs/                          # Carpeta para entregables Word/PDF del Taller 3
 └── Parcial3_Grafos/                   # Entrega 2: Grafos PERA
     ├── python/
+    │   ├── README.md                  # Guía específica PERA en Python
     │   ├── Parcial_3_XX.py            # Punto de entrada PyQt6 (modo con/sin datos)
     │   ├── graph.py                   # Grafo dirigido, Dijkstra simple/combinado y JSON
     │   ├── gui.py                     # Interfaz principal (Rutas, Gestión, Dashboard)
@@ -71,7 +74,8 @@ EstructuraDeDatos_3erCorte/
     │   ├── styles.py                  # Paleta de colores y QSS de PERA
     │   ├── graph_data.json            # Base de datos real (12 ciudades, 38 aristas)
     │   └── requirements.txt           # Dependencias Python (PyQt6, WebEngine, etc.)
-    ├── cpp/                           # Carpeta reservada para versión C++
+    ├── cpp/
+    │   └── README.md                  # Guía e instrucciones C++ (carpeta reservada)
     └── docs/                          # Carpeta para entregables Word/PDF del Parcial 3
 ```
 
@@ -87,6 +91,9 @@ EstructuraDeDatos_3erCorte/
 ---
 
 ## Guía de Inicio Rápido
+
+> Para detalles específicos por módulo consulta los READMEs locales:  
+> [Taller 3 Python](Taller3_AVL/python/README.md) · [Taller 3 C++](Taller3_AVL/cpp/README.md) · [Parcial 3 Python](Parcial3_Grafos/python/README.md) · [Parcial 3 C++](Parcial3_Grafos/cpp/README.md)
 
 ### 1. Preparar entorno virtual de Python (Windows PowerShell)
 

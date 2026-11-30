@@ -239,42 +239,17 @@ stateDiagram-v2
 
 ## 5. Guía de Instalación y Ejecución
 
-### 5.1 Requisitos e Instalación en Python
-Se requiere **Python 3.10+** y entorno virtual `.venv`:
+Las instrucciones detalladas paso a paso se encuentran en el `README.md` específico de cada módulo:
 
-```powershell
-python -m venv .venv
-.\.venv\Scripts\Activate.ps1
+- **Taller 3 — Python (PAA):** [`../Taller3_AVL/python/README.md`](../Taller3_AVL/python/README.md) (`pip install -r Taller3_AVL/python/requirements.txt` → `python Taller3_AVL/python/main.py`).
+- **Taller 3 — C++ (EV_LG):** [`../Taller3_AVL/cpp/README.md`](../Taller3_AVL/cpp/README.md) (`g++ -std=c++17 -Wall -Wextra -o EV_LG.exe EV_LG.cpp` → `.\EV_LG.exe`).
+- **Parcial 3 — Python (PERA):** [`../Parcial3_Grafos/python/README.md`](../Parcial3_Grafos/python/README.md) (`pip install -r Parcial3_Grafos/python/requirements.txt` → `python Parcial3_Grafos/python/Parcial_3_XX.py`).
+- **Parcial 3 — C++ (PERA):** [`../Parcial3_Grafos/cpp/README.md`](../Parcial3_Grafos/cpp/README.md) (carpeta reservada para compilación con `g++ -std=c++17`).
 
-# Para Taller 3 (AVL)
-pip install -r Taller3_AVL/python/requirements.txt
-
-# Para Parcial 3 (Grafos PERA)
-pip install -r Parcial3_Grafos/python/requirements.txt
-```
-
-Ejecución de las aplicaciones en Python:
-```powershell
-# Taller 3 (PAA - Árboles AVL)
-python Taller3_AVL/python/main.py
-
-# Parcial 3 (PERA - Grafos)
-python Parcial3_Grafos/python/Parcial_3_XX.py
-```
-
-### 5.2 Requisitos y Ejecución en C++ (Taller 3)
-Requiere compilador `g++` con soporte para **C++17**. Desde la carpeta `Taller3_AVL/cpp/`:
-
-```powershell
-g++ -std=c++17 -Wall -Wextra -o EV_LG.exe EV_LG.cpp
-.\EV_LG.exe
-```
-*(En Linux/macOS puede usarse `make run`)*.
-
-### 5.3 Persistencia y Modos de Ejecución (Con/Sin Datos)
-- **Taller 3 Python (`data.json`):** Al iniciar, un diálogo pregunta si se desea cargar el archivo existente o comenzar con un árbol vacío. Cada cambio guarda respaldo `.bak` automáticamente.
-- **Taller 3 C++ (`datos_avl.json`):** Al arrancar solicita `s` o `n` para cargar el JSON versión 1 ubicado en el directorio de trabajo.
-- **Parcial 3 Python (`graph_data.json` y `road_geometry.json`):** Carga automáticamente la red de 12 ciudades y 38 aristas; si `graph_data.json` no existe, inicia en modo vacío editable desde **Gestión** (creando `graph_data.json.bak` al guardar).
+### Persistencia y Modos de Ejecución (Con/Sin Datos)
+- **Taller 3 Python (`data.json`):** Al iniciar consulta si se carga el archivo existente o inicia vacío; genera respaldo `.bak` en cada modificación.
+- **Taller 3 C++ (`datos_avl.json`):** Al arrancar solicita `s`/`n` para cargar el JSON v1 desde el directorio de trabajo actual.
+- **Parcial 3 Python (`graph_data.json` y `road_geometry.json`):** Carga automáticamente las 12 capitales y 38 aristas; si no existe el JSON, inicia con grafo vacío editable desde **Gestión** y genera respaldo `.bak` al guardar.
 
 ---
 
