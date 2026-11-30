@@ -39,6 +39,11 @@ from PyQt6.QtWidgets import (
 
 import graph_view
 import icons
+
+try:  # El mapa real necesita PyQt6-WebEngine; sin él se usa solo la vista de grafo
+    from web_map import RoadMapView
+except ImportError:
+    RoadMapView = None
 import styles
 from dashboard import DashboardWidget
 from graph import Graph, save_graph
@@ -575,6 +580,24 @@ class MainWindow(QMainWindow):
         help_text.setObjectName("hint")
         header.addWidget(mouse)
         header.addWidget(help_text)
+        header.addSpacing(12)
+
+        # Selector de vista: mapa real (Leaflet) o grafo esquemático (matplotlib)
+        self.view_group = QButtonGroup(self)
+        for i, (text, icon_name, tip) in enumerate((
+            ("Mapa real", "globe", "Carreteras reales sobre el mapa de Colombia"),
+            ("Grafo", "link", "Vista esquemática del grafo (nodos y aristas)"),
+        )):
+            btn = QPushButton(text)
+            btn.setObjectName("chip")
+            btn.setCheckable(True)
+            btn.setIcon(icons.icon(icon_name, styles.MUTED, 15, checked_color=styles.PRIMARY))
+            btn.setIconSize(QSize(15, 15))
+            btn.setToolTip(tip)
+            btn.setCursor(Qt.CursorShape.PointingHandCursor)
+            self.view_group.addButton(btn, i)
+            header.addWidget(btn)
+        self.view_group.idClicked.connect(self._set_map_mode)
         lay.addLayout(header)
 
         surface = QFrame()
@@ -590,10 +613,47 @@ class MainWindow(QMainWindow):
         grid.addWidget(self._floating(self._build_map_controls()), 0, 0,
                        Qt.AlignmentFlag.AlignTop | Qt.AlignmentFlag.AlignRight)
 
-        lay.addWidget(surface, stretch=1)
+        self.map_stack = QStackedWidget()
+        self.road_map = None
+        if RoadMapView is not None:
+            self.road_map = RoadMapView()
+            self.road_map.city_clicked.connect(self._on_graph_city_clicked)
+            self.road_map.unavailable.connect(self._on_road_map_unavailable)
+            self.road_map.available_again.connect(self._on_road_map_available)
+            self.map_stack.addWidget(self.road_map)
+        self.map_stack.addWidget(surface)
+        self._graph_surface = surface
+        self._set_map_mode(self.MAP_REAL if self.road_map else self.MAP_GRAPH)
+        if not self.road_map:
+            self.view_group.button(self.MAP_REAL).setEnabled(False)
+
+        lay.addWidget(self.map_stack, stretch=1)
         # Leyenda debajo del mapa: nunca tapa ciudades
         lay.addWidget(MapLegend())
         return map_card
+
+    MAP_REAL, MAP_GRAPH = 0, 1
+
+    def _set_map_mode(self, mode: int):
+        """Cambia entre el mapa real y el grafo esquemático conservando la ruta."""
+        if mode == self.MAP_REAL and not (self.road_map and self.road_map.is_available):
+            mode = self.MAP_GRAPH
+        self.view_group.button(mode).setChecked(True)
+        self.map_stack.setCurrentWidget(self.road_map if mode == self.MAP_REAL else self._graph_surface)
+        if hasattr(self, "current_path"):
+            self._refresh_graph_display()
+
+    def _on_road_map_unavailable(self):
+        btn = self.view_group.button(self.MAP_REAL)
+        btn.setEnabled(False)
+        btn.setToolTip("El mapa real necesita conexión a internet.")
+        self._set_map_mode(self.MAP_GRAPH)
+        self.status_bar.showMessage("Sin conexión: se muestra la vista de grafo.", 6000)
+
+    def _on_road_map_available(self):
+        btn = self.view_group.button(self.MAP_REAL)
+        btn.setEnabled(True)
+        btn.setToolTip("Carreteras reales sobre el mapa de Colombia")
 
     @staticmethod
     def _floating(widget: QWidget) -> QWidget:
@@ -1197,8 +1257,12 @@ class MainWindow(QMainWindow):
         self.dashboard_widget.set_current_path(self.current_path)
 
     def _refresh_graph_display(self):
-        """Actualiza el lienzo; internamente solo redibuja si el grafo o la ruta cambiaron."""
-        self.graph_canvas.update_view(
+        """Actualiza la vista visible; internamente solo redibuja si el grafo o la ruta cambiaron."""
+        if self.road_map and self.map_stack.currentWidget() is self.road_map:
+            view = self.road_map
+        else:
+            view = self.graph_canvas
+        view.update_view(
             self.graph,
             path=self.current_path,
             origin=self.current_origin,

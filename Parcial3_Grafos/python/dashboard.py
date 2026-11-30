@@ -12,6 +12,7 @@ import folium
 from matplotlib.backends.backend_qtagg import FigureCanvasQTAgg as FigureCanvas
 from matplotlib.figure import Figure
 from PyQt6.QtCore import Qt, QUrl
+from PyQt6.QtWebEngineCore import QWebEngineSettings
 from PyQt6.QtWebEngineWidgets import QWebEngineView
 from PyQt6.QtWidgets import (
     QAbstractItemView,
@@ -28,6 +29,7 @@ from PyQt6.QtWidgets import (
     QWidget,
 )
 
+import road_geometry
 import styles
 from graph import Graph
 from widgets import KpiCard, card, format_km, section_label
@@ -152,6 +154,10 @@ class DashboardWidget(QWidget):
         map_layout.setSpacing(10)
         map_layout.addWidget(section_label("Mapa geográfico interactivo"))
         self.web_view = QWebEngineView()
+        # El HTML de Folium es un archivo local que carga Leaflet desde internet: sin este
+        # permiso QtWebEngine bloquea esos scripts y el mapa queda en blanco.
+        self.web_view.settings().setAttribute(
+            QWebEngineSettings.WebAttribute.LocalContentCanAccessRemoteUrls, True)
         self.web_view.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Expanding)
         self.web_view.setMinimumHeight(400)
         self.web_view.loadFinished.connect(self._on_map_loaded)
@@ -354,7 +360,16 @@ class DashboardWidget(QWidget):
             return
 
         # Centro aproximado de Colombia
-        colombia_map = folium.Map(location=[6.0, -74.5], zoom_start=6, tiles="OpenStreetMap")
+        colombia_map = folium.Map(location=[6.0, -74.5], zoom_start=6, tiles=None)
+        # Mosaicos de Esri: gratuitos y sin clave de API (CARTO ahora exige clave)
+        esri = "https://server.arcgisonline.com/ArcGIS/rest/services/{}/MapServer/tile/{{z}}/{{y}}/{{x}}"
+        for path, name, attr in (
+            ("World_Street_Map", "Mapa", "Mapa &copy; Esri, HERE, Garmin, OpenStreetMap"),
+            ("World_Imagery", "Satélite", "Imágenes &copy; Esri, Maxar, Earthstar Geographics"),
+            ("Canvas/World_Dark_Gray_Base", "Oscuro", "&copy; Esri"),
+        ):
+            folium.TileLayer(esri.format(path), attr=attr, name=name, max_zoom=19,
+                             show=(name == "Mapa")).add_to(colombia_map)
 
         # Marcadores para cada ciudad
         for cid, city in cities.items():
@@ -385,7 +400,7 @@ class DashboardWidget(QWidget):
                 if pair not in drawn_pairs:
                     drawn_pairs.add(pair)
                     folium.PolyLine(
-                        locations=[[cities[u]["lat"], cities[u]["lon"]], [cities[v]["lat"], cities[v]["lon"]]],
+                        locations=road_geometry.geometry(cities[u], cities[v]),
                         color="#64748B",
                         weight=2,
                         opacity=0.55,
@@ -394,7 +409,10 @@ class DashboardWidget(QWidget):
 
         # Si hay una ruta calculada, resaltarla
         if self.current_path and len(self.current_path) >= 2:
-            path_coords = [[cities[c]["lat"], cities[c]["lon"]] for c in self.current_path if c in cities]
+            stops = [c for c in self.current_path if c in cities]
+            path_coords = []
+            for a, b in zip(stops, stops[1:]):
+                path_coords.extend(road_geometry.geometry(cities[a], cities[b]))
             if len(path_coords) >= 2:
                 folium.PolyLine(locations=path_coords, color="#FFFFFF", weight=9, opacity=0.9).add_to(colombia_map)
                 folium.PolyLine(
@@ -404,6 +422,11 @@ class DashboardWidget(QWidget):
                     opacity=0.95,
                     tooltip=f"Ruta óptima: {' → '.join(self.current_path)}",
                 ).add_to(colombia_map)
+
+        folium.LayerControl(collapsed=True).add_to(colombia_map)
+        lats = [c["lat"] for c in cities.values()]
+        lons = [c["lon"] for c in cities.values()]
+        colombia_map.fit_bounds([[min(lats), min(lons)], [max(lats), max(lons)]], padding=(20, 20))
 
         # Guardar en archivo temporal y cargar en QWebEngineView
         colombia_map.save(self._map_path)

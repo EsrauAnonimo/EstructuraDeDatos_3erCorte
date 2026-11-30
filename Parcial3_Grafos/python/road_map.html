@@ -1,0 +1,455 @@
+<!DOCTYPE html>
+<!--
+    PERA - Mapa real de la red vial (Leaflet + mosaicos de Esri, sin clave de API).
+    Python (web_map.py) envía el grafo con PERA.setNetwork(...) y la ruta con
+    PERA.setRoute(...). Los clics en ciudades vuelven a Python por QWebChannel.
+-->
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css">
+<!-- Sin capas 3D: evita líneas fantasma del compositor por software de QtWebEngine (--disable-gpu) -->
+<script>window.L_DISABLE_3D = true;</script>
+<script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
+<script>/*QWEBCHANNEL_JS*/</script>
+<style>
+  :root {
+    --primary: #1A73E8; --primary-dark: #1558B0; --origin: #16A34A; --dest: #DC2626;
+    --text: #172338; --muted: #64748B; --node: #1E3A5F; --inactive: #94A3B8;
+    --font: "Segoe UI", system-ui, -apple-system, Roboto, sans-serif;
+  }
+  html, body, #map { margin: 0; height: 100%; width: 100%; background: #E8EEF3; font-family: var(--font); }
+  .leaflet-container { font-family: var(--font); background: #E8EEF3; }
+
+  /* ---------- Ciudades ---------- */
+  .city { position: relative; width: 16px; height: 16px; }
+  .city .dot {
+    position: absolute; inset: 0; border-radius: 50%; box-sizing: border-box;
+    background: #fff; border: 3px solid var(--node); box-shadow: 0 1px 4px rgba(15,23,42,.35);
+    transition: transform .15s ease;
+  }
+  .city:hover .dot { transform: scale(1.25); }
+  .city.inactive .dot { background: #E2E8F0; border-color: var(--inactive); box-shadow: none; }
+  .city.via .dot { border-color: var(--primary); }
+  .city .lbl {
+    position: absolute; top: 50%; transform: translateY(-50%); white-space: nowrap;
+    font-size: 12px; font-weight: 600; color: var(--text); pointer-events: none;
+    text-shadow: 0 0 3px #fff, 0 0 3px #fff, 0 0 3px #fff, 0 0 3px #fff;
+  }
+  .city .lbl.right { left: 21px; } .city .lbl.left { right: 21px; }
+  .city.inactive .lbl { color: var(--inactive); font-weight: 500; }
+  .hide-names .city:not(.endpoint) .lbl { display: none; }
+
+  /* Origen / destino: pin estilo navegador */
+  .pin { position: relative; width: 30px; height: 40px; }
+  .pin svg { position: absolute; inset: 0; filter: drop-shadow(0 2px 3px rgba(0,0,0,.35)); }
+  .pin span {
+    position: absolute; top: 6px; left: 0; width: 30px; text-align: center;
+    color: #fff; font-weight: 700; font-size: 13px;
+  }
+  .pin .lbl {
+    position: absolute; top: 8px; left: 34px; white-space: nowrap; font-size: 12.5px; font-weight: 700;
+    color: var(--text); pointer-events: none;
+    text-shadow: 0 0 3px #fff, 0 0 3px #fff, 0 0 3px #fff, 0 0 3px #fff;
+  }
+
+  /* Tema oscuro / satélite: rótulos claros */
+  .dark-base .city .lbl, .dark-base .pin .lbl {
+    color: #F8FAFC; text-shadow: 0 0 3px #000, 0 0 3px #000, 0 0 4px #000;
+  }
+
+  /* ---------- Etiquetas de distancia ---------- */
+  .leaflet-tooltip.km {
+    background: rgba(255,255,255,.92); border: 1px solid #D5DDE7; border-radius: 10px;
+    padding: 1px 6px; font-size: 10.5px; font-weight: 600; color: #475569; box-shadow: none;
+  }
+  .leaflet-tooltip.km::before { display: none; }
+  .leaflet-tooltip.km.on-route { background: var(--primary); border-color: var(--primary); color: #fff; }
+  .hide-distances .leaflet-tooltip.km, .leaflet-tooltip.km.short { display: none; }
+  .dim .leaflet-tooltip.km:not(.on-route) { opacity: .35; }
+
+  .leaflet-tooltip.info {
+    border: none; border-radius: 10px; padding: 8px 11px; font-size: 12px; color: var(--text);
+    box-shadow: 0 6px 20px rgba(15,23,42,.22); line-height: 1.45;
+  }
+  .info b { font-size: 13px; } .info .sub { color: var(--muted); }
+
+  /* ---------- Ruta (línea animada) ---------- */
+  .route-flow { stroke-dasharray: 1 16; stroke-linecap: round; animation: flow 1.1s linear infinite; }
+  @keyframes flow { to { stroke-dashoffset: -17; } }
+
+  /* ---------- Controles ---------- */
+  .ctl {
+    background: #fff; border-radius: 10px; box-shadow: 0 2px 10px rgba(15,23,42,.18);
+    display: flex; flex-direction: column; padding: 4px; gap: 2px;
+  }
+  .ctl button {
+    width: 34px; height: 34px; border: 0; border-radius: 8px; background: transparent;
+    cursor: pointer; display: grid; place-items: center; color: #334155;
+  }
+  .ctl button:hover { background: #F1F5F9; }
+  .ctl button.on { color: var(--primary); background: #EFF6FF; }
+  .ctl hr { width: 22px; border: 0; border-top: 1px solid #E2E8F0; margin: 3px auto; }
+  .ctl svg { width: 18px; height: 18px; }
+
+  .bases {
+    background: #fff; border-radius: 12px; box-shadow: 0 2px 10px rgba(15,23,42,.18);
+    display: flex; padding: 4px; gap: 4px;
+  }
+  .bases button {
+    border: 0; background: transparent; cursor: pointer; border-radius: 9px; padding: 4px;
+    display: flex; flex-direction: column; align-items: center; gap: 3px;
+    font: 600 11px var(--font); color: #475569;
+  }
+  .bases button:hover { background: #F1F5F9; }
+  .bases button.on { color: var(--primary); background: #EFF6FF; }
+  .bases img {
+    width: 46px; height: 34px; border-radius: 7px; object-fit: cover; border: 2px solid transparent;
+  }
+  .bases button.on img { border-color: var(--primary); }
+
+  .leaflet-control-attribution { font-size: 10px; background: rgba(255,255,255,.75) !important; }
+  .leaflet-bar { border: none !important; box-shadow: 0 2px 10px rgba(15,23,42,.18) !important; border-radius: 10px !important; }
+  .leaflet-bar a { width: 34px !important; height: 34px !important; line-height: 34px !important; color: #334155 !important; }
+  .leaflet-bar a:first-child { border-top-left-radius: 10px !important; border-top-right-radius: 10px !important; }
+  .leaflet-bar a:last-child { border-bottom-left-radius: 10px !important; border-bottom-right-radius: 10px !important; }
+
+  #offline {
+    display: none; position: absolute; inset: 0; z-index: 9999; place-items: center; text-align: center;
+    color: var(--muted); font-size: 14px; background: #F8FAFC;
+  }
+</style>
+</head>
+<body>
+<div id="map"></div>
+<div id="offline"><div><b>No se pudo cargar el mapa</b><br>Revisa tu conexión a internet.</div></div>
+<script>
+(function () {
+  "use strict";
+
+  var bridge = null;
+  function send(method) {
+    // Qt 6 exige el número exacto de argumentos del slot de Python
+    var args = Array.prototype.slice.call(arguments, 1);
+    if (bridge && bridge[method]) bridge[method].apply(bridge, args);
+  }
+
+  if (typeof L === "undefined") {
+    document.getElementById("offline").style.display = "grid";
+    connectBridge(function () { send("pageReady", false); });
+    return;
+  }
+
+  // ---------------------------------------------------------------- mapas base
+  // Mosaicos de Esri (ArcGIS Online): gratuitos y sin clave de API
+  var ESRI = "https://server.arcgisonline.com/ArcGIS/rest/services/";
+  var ESRI_ATTR = "Mapa &copy; Esri, HERE, Garmin, OpenStreetMap, USGS";
+  function esri(path, opts) {
+    return L.tileLayer(ESRI + path + "/MapServer/tile/{z}/{y}/{x}", L.extend({ attribution: ESRI_ATTR, maxZoom: 19 }, opts || {}));
+  }
+  function thumb(path) { return ESRI + path + "/MapServer/tile/6/31/18"; }
+  var BASES = {
+    mapa:     { name: "Mapa", dark: false, thumb: thumb("World_Street_Map"), layers: [esri("World_Street_Map")] },
+    claro:    { name: "Claro", dark: false, thumb: thumb("Canvas/World_Light_Gray_Base"),
+                layers: [esri("Canvas/World_Light_Gray_Base"), esri("Canvas/World_Light_Gray_Reference")] },
+    satelite: { name: "Satélite", dark: true, thumb: thumb("World_Imagery"),
+                layers: [esri("World_Imagery", { attribution: "Imágenes &copy; Esri, Maxar, Earthstar Geographics" }),
+                         esri("Reference/World_Boundaries_and_Places")] },
+    relieve:  { name: "Relieve", dark: false, thumb: thumb("World_Topo_Map"), layers: [esri("World_Topo_Map")] },
+    oscuro:   { name: "Oscuro", dark: true, thumb: thumb("Canvas/World_Dark_Gray_Base"),
+                layers: [esri("Canvas/World_Dark_Gray_Base"), esri("Canvas/World_Dark_Gray_Reference")] }
+  };
+
+  var map = L.map("map", { zoomControl: false, minZoom: 5, maxZoom: 14, fadeAnimation: false,
+                           worldCopyJump: false, attributionControl: true });
+  map.attributionControl.setPrefix(false);
+  map.fitBounds([[3.2, -77.2], [11.4, -72.2]], { padding: [20, 20] });   // Colombia (red PERA)
+
+  // Mientras el usuario no mueva el mapa, se reencuadra al cambiar el tamaño de la ventana
+  var userMoved = false;
+  ["mousedown", "wheel", "touchstart"].forEach(function (ev) {
+    map.getContainer().addEventListener(ev, function () { userMoved = true; }, { passive: true });
+  });
+  map.on("resize", function () {
+    if (userMoved) return;
+    if (route && route.legs && route.legs.length) redrawRoute(true); else fitAll(false);
+  });
+  map.createPane("edges").style.zIndex = 410;
+  map.createPane("route").style.zIndex = 420;
+  map.createPane("km").style.zIndex = 450;          // etiquetas de distancia: debajo de las ciudades
+  map.getPane("km").style.pointerEvents = "none";
+
+  var currentBase = null;
+  function setBase(key) {
+    if (currentBase) BASES[currentBase].layers.forEach(function (l) { map.removeLayer(l); });
+    currentBase = key;
+    BASES[key].layers.forEach(function (l) { l.addTo(map); });
+    document.body.classList.toggle("dark-base", BASES[key].dark);
+    document.querySelectorAll(".bases button").forEach(function (b) { b.classList.toggle("on", b.dataset.key === key); });
+    redrawEdges();
+  }
+
+  // ---------------------------------------------------------------- estado
+  var net = { cities: [], edges: [] };
+  var route = null;
+  var cityLayer = L.layerGroup().addTo(map);
+  var edgeLayer = L.layerGroup().addTo(map);
+  var routeLayer = L.layerGroup().addTo(map);
+  var fittedOnce = false;
+  var kmLabels = [];   // {tooltip, a, b, used}
+
+  function fmtKm(v) { return Math.round(v).toLocaleString("es-CO") + " km"; }
+  function fmtHours(h) { var t = Math.round(h * 60); return Math.floor(t / 60) + " h " + String(t % 60).padStart(2, "0") + " min"; }
+  function fmtCop(v) { return "$" + Math.round(v).toLocaleString("es-CO"); }
+
+  function midpoint(coords) {
+    // Punto a mitad del recorrido (por longitud acumulada) para la etiqueta de distancia
+    var d = [0], i;
+    for (i = 1; i < coords.length; i++) {
+      var dy = coords[i][0] - coords[i - 1][0], dx = coords[i][1] - coords[i - 1][1];
+      d.push(d[i - 1] + Math.sqrt(dx * dx + dy * dy));
+    }
+    var half = d[d.length - 1] / 2;
+    for (i = 1; i < coords.length; i++) {
+      if (d[i] >= half) {
+        var t = (half - d[i - 1]) / ((d[i] - d[i - 1]) || 1);
+        return [coords[i - 1][0] + (coords[i][0] - coords[i - 1][0]) * t,
+                coords[i - 1][1] + (coords[i][1] - coords[i - 1][1]) * t];
+      }
+    }
+    return coords[0];
+  }
+
+  function labelSide(city) {
+    // El nombre va del lado contrario a la ciudad vecina más cercana
+    var best = null, bestD = Infinity;
+    net.cities.forEach(function (o) {
+      if (o.id === city.id) return;
+      var d = Math.pow(o.lat - city.lat, 2) + Math.pow(o.lon - city.lon, 2);
+      if (d < bestD) { bestD = d; best = o; }
+    });
+    if (city.side) return city.side;
+    return best && best.lon > city.lon ? "left" : "right";
+  }
+
+  // ---------------------------------------------------------------- dibujo
+  function routeRoleOf(id) {
+    if (!route) return null;
+    if (id === route.origin) return "origin";
+    if (id === route.destination) return "destination";
+    if (route.path && route.path.indexOf(id) >= 0) return "via";
+    return null;
+  }
+
+  function pinIcon(color, letter, name) {
+    return L.divIcon({
+      className: "", iconSize: [30, 40], iconAnchor: [15, 39], tooltipAnchor: [0, -34],
+      html: '<div class="pin"><svg viewBox="0 0 30 40"><path d="M15 1C7.3 1 1 7.1 1 14.7 1 25 15 39 15 39s14-14 14-24.3C29 7.1 22.7 1 15 1z" fill="' +
+            color + '" stroke="#fff" stroke-width="2"/></svg><span>' + letter + '</span><div class="lbl">' + name + '</div></div>'
+    });
+  }
+
+  function cityIcon(city, role) {
+    var cls = "city" + (city.active ? "" : " inactive") + (role === "via" ? " via endpoint" : "");
+    return L.divIcon({
+      className: "", iconSize: [16, 16], iconAnchor: [8, 8], tooltipAnchor: [0, -10],
+      html: '<div class="' + cls + '"><div class="dot"></div><div class="lbl ' + labelSide(city) + '">' + city.name + "</div></div>"
+    });
+  }
+
+  function cityInfo(city) {
+    var state = city.active ? "Activa" : "Inactiva";
+    return "<b>" + city.name + '</b> <span class="sub">' + city.id + "</span><br>" +
+           '<span class="sub">' + (city.department || "") + "</span><br>" +
+           "Estado: " + state + "<br>Gasolina: " + fmtCop(city.fuel) + " COP/galón<br>" +
+           '<span class="sub">Clic izq.: origen · Clic der.: destino</span>';
+  }
+
+  function redrawCities() {
+    cityLayer.clearLayers();
+    net.cities.forEach(function (city) {
+      var role = routeRoleOf(city.id);
+      var icon = role === "origin" ? pinIcon("#16A34A", "A", city.name)
+               : role === "destination" ? pinIcon("#DC2626", "B", city.name)
+               : cityIcon(city, role);
+      var m = L.marker([city.lat, city.lon], { icon: icon, riseOnHover: true,
+                                               zIndexOffset: role ? 1000 : (city.active ? 0 : -500) });
+      m.bindTooltip(cityInfo(city), { className: "info", direction: "top", offset: [0, -4] });
+      m.on("click", function () { send("cityClicked", city.id, 1); });
+      m.on("contextmenu", function (e) { L.DomEvent.preventDefault(e.originalEvent); send("cityClicked", city.id, 3); });
+      m.addTo(cityLayer);
+    });
+  }
+
+  function onRoute(a, b) {
+    if (!route || !route.path) return false;
+    for (var i = 0; i + 1 < route.path.length; i++) {
+      var u = route.path[i], v = route.path[i + 1];
+      if ((u === a && v === b) || (u === b && v === a)) return true;
+    }
+    return false;
+  }
+
+  function redrawEdges() {
+    edgeLayer.clearLayers();
+    kmLabels = [];
+    var dark = currentBase && BASES[currentBase].dark;
+    var hasRoute = !!(route && route.path && route.path.length > 1);
+    document.body.classList.toggle("dim", hasRoute);
+    net.edges.forEach(function (e) {
+      var used = onRoute(e.a, e.b);
+      var color = !e.active ? (dark ? "#64748B" : "#94A3B8") : (dark ? "#CBD5E1" : "#5B6B82");
+      var line = L.polyline(e.coords, {
+        pane: "edges", color: color, weight: e.active ? 3 : 2.5, opacity: hasRoute && !used ? 0.35 : 0.8,
+        dashArray: e.active ? null : "6 7", lineCap: "round", lineJoin: "round"
+      });
+      line.bindTooltip(
+        "<b>" + e.aName + " ↔ " + e.bName + "</b><br>" + fmtKm(e.km) + " · " + fmtHours(e.hours) +
+        "<br>Peajes: " + fmtCop(e.toll) + "<br>Combustible: " + fmtCop(e.fuel) +
+        (e.active ? "" : '<br><span class="sub">Tramo inactivo</span>'),
+        { className: "info", sticky: true });
+      line.on("mouseover", function () { if (!used) line.setStyle({ weight: 5, opacity: 1 }); });
+      line.on("mouseout", function () { if (!used) line.setStyle({ weight: e.active ? 3 : 2.5, opacity: hasRoute ? 0.35 : 0.8 }); });
+      line.addTo(edgeLayer);
+      var tip = L.tooltip({ pane: "km", permanent: true, direction: "center", className: "km" + (used ? " on-route" : ""), interactive: false })
+        .setLatLng(midpoint(e.coords)).setContent(fmtKm(e.km)).addTo(edgeLayer);
+      kmLabels.push({ tooltip: tip, coords: e.coords, used: used });
+    });
+    updateKmVisibility();
+  }
+
+  function updateKmVisibility() {
+    // Evita solapes: se muestran primero las distancias de la ruta y de los tramos más largos;
+    // una etiqueta que choca con otra o con una ciudad se oculta (reaparece al acercar el zoom).
+    var taken = [];
+    document.querySelectorAll(".city .dot, .city .lbl, .pin svg, .pin .lbl").forEach(function (el) {
+      var r = el.getBoundingClientRect();
+      if (r.width && r.height) taken.push(r);
+    });
+    function hits(r) {
+      return taken.some(function (o) {
+        return r.left < o.right + 2 && r.right > o.left - 2 && r.top < o.bottom + 2 && r.bottom > o.top - 2;
+      });
+    }
+    kmLabels.forEach(function (k) {
+      var p1 = map.latLngToLayerPoint(k.coords[0]), p2 = map.latLngToLayerPoint(k.coords[k.coords.length - 1]);
+      k.len = p1.distanceTo(p2);
+      var el = k.tooltip.getElement();
+      if (el) el.classList.remove("short");
+    });
+    kmLabels.slice().sort(function (x, y) { return (y.used - x.used) || (y.len - x.len); }).forEach(function (k) {
+      var el = k.tooltip.getElement();
+      if (!el) return;
+      var r = el.getBoundingClientRect();
+      if (hits(r)) el.classList.add("short");
+      else taken.push(r);
+    });
+  }
+  map.on("zoomend", updateKmVisibility);
+
+  function redrawRoute(fit) {
+    routeLayer.clearLayers();
+    if (!route || !route.legs || !route.legs.length) return;
+    var all = [];
+    route.legs.forEach(function (leg) { all = all.concat(leg.coords); });
+    L.polyline(all, { pane: "route", color: "#fff", weight: 11, opacity: 1, lineCap: "round", lineJoin: "round", interactive: false }).addTo(routeLayer);
+    L.polyline(all, { pane: "route", color: "#1558B0", weight: 8, opacity: 1, lineCap: "round", lineJoin: "round", interactive: false }).addTo(routeLayer);
+    route.legs.forEach(function (leg) {
+      L.polyline(leg.coords, { pane: "route", color: "#1A73E8", weight: 6, opacity: 1, lineCap: "round", lineJoin: "round" })
+        .bindTooltip("<b>" + leg.fromName + " → " + leg.toName + "</b><br>" + fmtKm(leg.km) + " · " + fmtHours(leg.hours),
+                     { className: "info", sticky: true })
+        .addTo(routeLayer);
+    });
+    L.polyline(all, { pane: "route", color: "#fff", weight: 3.5, opacity: .95, className: "route-flow", interactive: false }).addTo(routeLayer);
+    if (fit) map.invalidateSize(false);
+    if (fit) map.flyToBounds(L.latLngBounds(all), { padding: [50, 50], maxZoom: 9, duration: 0.8 });
+  }
+
+  function fitAll(animate) {
+    if (!net.cities.length) return;
+    map.invalidateSize(false);   // el contenedor pudo cambiar de tamaño al acomodarse la ventana Qt
+    var b = L.latLngBounds(net.cities.map(function (c) { return [c.lat, c.lon]; }));
+    if (animate) map.flyToBounds(b, { padding: [24, 24], duration: 0.6 });
+    else map.fitBounds(b, { padding: [24, 24] });
+  }
+
+  // ---------------------------------------------------------------- controles
+  var ICONS = {
+    plus: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><path d="M12 5v14M5 12h14"/></svg>',
+    minus: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><path d="M5 12h14"/></svg>',
+    fit: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 9V5a1 1 0 0 1 1-1h4M15 4h4a1 1 0 0 1 1 1v4M20 15v4a1 1 0 0 1-1 1h-4M9 20H5a1 1 0 0 1-1-1v-4"/></svg>',
+    tag: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M20.6 13.4 13.4 20.6a2 2 0 0 1-2.8 0L3 13V3h10l7.6 7.6a2 2 0 0 1 0 2.8z"/><circle cx="7.5" cy="7.5" r="1.5"/></svg>',
+    type: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 7V5h16v2M9 19h6M12 5v14"/></svg>'
+  };
+
+  var Tools = L.Control.extend({
+    options: { position: "topright" },
+    onAdd: function () {
+      var box = L.DomUtil.create("div", "ctl");
+      L.DomEvent.disableClickPropagation(box);
+      L.DomEvent.disableScrollPropagation(box);
+      function btn(icon, title, fn, toggled) {
+        var b = L.DomUtil.create("button", toggled ? "on" : "", box);
+        b.innerHTML = ICONS[icon]; b.title = title;
+        b.onclick = function () { fn(b); };
+        return b;
+      }
+      btn("plus", "Acercar", function () { map.zoomIn(); });
+      btn("minus", "Alejar", function () { map.zoomOut(); });
+      btn("fit", "Ver toda la red", function () { userMoved = false; fitAll(true); });
+      L.DomUtil.create("hr", "", box);
+      btn("tag", "Mostrar u ocultar distancias", function (b) {
+        b.classList.toggle("on"); document.body.classList.toggle("hide-distances", !b.classList.contains("on"));
+      }, true);
+      btn("type", "Mostrar u ocultar nombres de ciudades", function (b) {
+        b.classList.toggle("on"); document.body.classList.toggle("hide-names", !b.classList.contains("on"));
+        updateKmVisibility();
+      }, true);
+      return box;
+    }
+  });
+  new Tools().addTo(map);
+
+  var BaseSwitch = L.Control.extend({
+    options: { position: "bottomleft" },
+    onAdd: function () {
+      var box = L.DomUtil.create("div", "bases");
+      L.DomEvent.disableClickPropagation(box);
+      Object.keys(BASES).forEach(function (key) {
+        var b = L.DomUtil.create("button", "", box);
+        b.dataset.key = key; b.title = "Vista " + BASES[key].name;
+        b.innerHTML = '<img src="' + BASES[key].thumb + '" alt=""><span>' + BASES[key].name + "</span>";
+        b.onclick = function () { setBase(key); };
+      });
+      return box;
+    }
+  });
+  new BaseSwitch().addTo(map);
+  L.control.scale({ position: "bottomright", imperial: false }).addTo(map);
+  setBase("mapa");
+
+  // ---------------------------------------------------------------- API para Python
+  window.PERA = {
+    setNetwork: function (data) {
+      net = data;
+      redrawEdges(); redrawCities(); updateKmVisibility();
+      if (!fittedOnce) { fitAll(false); fittedOnce = true; }
+    },
+    setRoute: function (data, fit) {
+      route = data;
+      redrawEdges(); redrawCities(); redrawRoute(fit !== false); updateKmVisibility();
+    },
+    fit: function () { fitAll(true); }
+  };
+
+  connectBridge(function () { send("pageReady", true); });
+
+  function connectBridge(done) {
+    if (typeof QWebChannel === "undefined" || typeof qt === "undefined") { done(); return; }
+    new QWebChannel(qt.webChannelTransport, function (channel) { bridge = channel.objects.bridge; done(); });
+  }
+})();
+</script>
+</body>
+</html>
