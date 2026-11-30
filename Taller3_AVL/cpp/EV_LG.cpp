@@ -531,16 +531,19 @@ private:
         return n == nullptr ? 0 : 1 + contarRec(n->izq) + contarRec(n->der);
     }
 
-    void dibujarArbolRec(Nodo* n, int x, int& fila, int nivel, int limiteY) const {
+    void dibujarArbolRec(Nodo* n, int x, int& fila, int nivel, char relacion,
+                         int clavePadre, int limiteY) const {
         if (n == nullptr || fila > limiteY) {
             return;
         }
-        dibujarArbolRec(n->der, x, fila, nivel + 1, limiteY);
+        dibujarArbolRec(n->der, x, fila, nivel + 1, 'R', n->clave, limiteY);
         if (fila <= limiteY) {
             const int columna = x + nivel * 4;
             gotoxy(columna, fila++);
             if (nivel > 0) {
-                std::cout << "+-- ";
+                std::cout << "+-- " << relacion << '(' << clavePadre << ") -> ";
+            } else {
+                std::cout << "RAIZ: ";
             }
             const int balance = factorBalance(n);
             std::ostringstream etiqueta;
@@ -553,7 +556,7 @@ private:
             }
             std::cout << etiqueta.str();
         }
-        dibujarArbolRec(n->izq, x, fila, nivel + 1, limiteY);
+        dibujarArbolRec(n->izq, x, fila, nivel + 1, 'L', n->clave, limiteY);
     }
 
 public:
@@ -757,7 +760,7 @@ public:
 
     void dibujarArbol(Nodo* n, int x, int y, int nivel) const {
         int fila = y;
-        dibujarArbolRec(n, x, fila, nivel, altoConsola() - 9);
+        dibujarArbolRec(n, x, fila, nivel, ' ', 0, altoConsola() - 9);
     }
 
     void dibujarRecorridos(const ArbolAVL& arbol, int x, int y) const {
@@ -902,6 +905,7 @@ int main() {
             estado = "No se pudo cargar. Se inicia con arbol vacio.";
         }
     }
+    std::cin.ignore(std::numeric_limits<std::streamsize>::max(), '\n');
 
     ocultarCursor();
     const int alto = altoConsola();
@@ -971,6 +975,16 @@ int main() {
         std::cout << "Opcion: " << std::flush;
     };
 
+    const auto esperarEnter = [&]() {
+        dibujar();
+        mostrarCursor();
+        gotoxy(2, std::min(alto, menuY + 4));
+        std::cout << "Presione Enter para continuar..." << std::flush;
+        std::string pausa;
+        std::getline(std::cin, pausa);
+        ocultarCursor();
+    };
+
     int opcion = -1;
     limpiarPantalla();
     ocultarCursor();
@@ -978,42 +992,51 @@ int main() {
         resaltadas.clear();
         dibujar();
         mostrarCursor();
-        if (!(std::cin >> opcion)) {
+        std::string lineaOpcion;
+        if (!std::getline(std::cin, lineaOpcion)) {
             if (std::cin.eof()) break;
             std::cin.clear();
-            std::cin.ignore(std::numeric_limits<std::streamsize>::max(), '\n');
-            estado = "Opcion invalida.";
+            estado = "Opcion no valida.";
             ocultarCursor();
+            continue;
+        }
+        std::istringstream entradaOpcion(lineaOpcion);
+        char sobrante = '\0';
+        if (!(entradaOpcion >> opcion) || (entradaOpcion >> sobrante)) {
+            std::cin.clear();
+            estado = "Opcion no valida.";
+            esperarEnter();
             continue;
         }
         const int lineaDatos = std::min(alto, menuY + 4);
         const auto pedirEntero = [&](const std::string& mensaje, int& valor) {
             gotoxy(2, lineaDatos);
             std::cout << mensaje << std::flush;
-            return static_cast<bool>(std::cin >> valor);
-        };
-        const auto limpiarEntrada = []() {
-            std::cin.ignore(std::numeric_limits<std::streamsize>::max(), '\n');
+            std::string linea;
+            if (!std::getline(std::cin, linea)) return false;
+            std::istringstream entrada(linea);
+            char extra = '\0';
+            if (!(entrada >> valor) || (entrada >> extra)) {
+                std::cin.clear();
+                return false;
+            }
+            return true;
         };
         if (opcion == 1 || opcion == 2) {
             const std::size_t logAnterior = arbol.getLogRotaciones().size();
             int clave = 0;
             if (!pedirEntero(opcion == 1 ? "Clave a insertar: " : "Clave a eliminar: ", clave)) {
                 if (std::cin.eof()) break;
-                std::cin.clear();
-                limpiarEntrada();
                 estado = "Clave invalida.";
                 ocultarCursor();
+                esperarEnter();
                 continue;
             }
             std::string valor;
             if (opcion == 1) {
-                limpiarEntrada();
                 gotoxy(2, lineaDatos + 1);
                 std::cout << "Valor: " << std::flush;
                 std::getline(std::cin, valor);
-            } else {
-                limpiarEntrada();
             }
             const std::string mensajeOperacion = capturarSalida([&]() {
                 if (opcion == 1) arbol.insertar(clave, valor);
@@ -1037,9 +1060,8 @@ int main() {
             int clave = 0;
             if (!pedirEntero("Clave: ", clave)) {
                 if (std::cin.eof()) break;
-                std::cin.clear(); limpiarEntrada(); estado = "Clave invalida.";
+                estado = "Clave invalida.";
             } else {
-                limpiarEntrada();
                 estado = capturarSalida([&]() {
                     if (opcion == 3) arbol.desactivar(clave);
                     else arbol.activar(clave);
@@ -1049,9 +1071,8 @@ int main() {
             int clave = 0;
             if (!pedirEntero("Clave a buscar: ", clave)) {
                 if (std::cin.eof()) break;
-                std::cin.clear(); limpiarEntrada(); estado = "Clave invalida.";
+                estado = "Clave invalida.";
             } else {
-                limpiarEntrada();
                 Nodo* encontrado = arbol.buscar(clave);
                 estado = encontrado == nullptr
                     ? "La clave no existe o esta inactiva."
@@ -1063,15 +1084,12 @@ int main() {
             int nueva = 0;
             if (!pedirEntero("Clave actual: ", vieja)) {
                 if (std::cin.eof()) break;
-                std::cin.clear(); limpiarEntrada(); estado = "Clave invalida.";
+                estado = "Clave invalida.";
             } else {
-                limpiarEntrada();
-                gotoxy(2, lineaDatos + 1); std::cout << "Clave nueva: " << std::flush;
-                if (!(std::cin >> nueva)) {
+                if (!pedirEntero("Clave nueva: ", nueva)) {
                     if (std::cin.eof()) break;
-                    std::cin.clear(); limpiarEntrada(); estado = "Clave invalida.";
+                    estado = "Clave invalida.";
                 } else {
-                    limpiarEntrada();
                     gotoxy(2, lineaDatos + 2);
                     std::cout << "Valor nuevo (vacio conserva): " << std::flush;
                     std::string valor;
@@ -1096,7 +1114,10 @@ int main() {
             arbol.limpiarLog();
             estado = "Log de rotaciones limpiado.";
         } else if (opcion != 0) {
-            estado = "Opcion invalida.";
+            estado = "Opcion no valida.";
+        }
+        if (opcion != 0) {
+            esperarEnter();
         }
         ocultarCursor();
     }
