@@ -39,7 +39,9 @@ EstructuraDeDatos_3erCorte/
 ├── README.md                          # Documentación general del repositorio
 ├── .gitignore                         # Reglas de exclusión de temporales y cachés
 ├── docs/
-│   └── especificacion_tecnica.md      # Documento Técnico unificado (UML en Mermaid)
+│   ├── especificacion_tecnica.md                        # Documento Técnico (Markdown + Mermaid)
+│   ├── generar_doc.py                                   # Script generador del documento Word
+│   └── Taller3_y_Parcial3_Especificacion_Tecnica.docx   # Documento Técnico oficial en Word (.docx)
 ├── Taller3_AVL/                       # Entrega 1: Árboles AVL (PAA)
 │   ├── python/
 │   │   ├── README.md                  # Guía específica AVL en Python
@@ -157,10 +159,10 @@ python Parcial3_Grafos/python/road_geometry.py
 
 ## Documentación Técnica (Especificación y UML)
 
+- **Documento Oficial en Word (`.docx` con diagramas UML embebidos):**  
+  [`docs/Taller3_y_Parcial3_Especificacion_Tecnica.docx`](docs/Taller3_y_Parcial3_Especificacion_Tecnica.docx) *(generado con [`docs/generar_doc.py`](docs/generar_doc.py))*.
 - **Especificación Técnica Unificada (Markdown + Diagramas UML en Mermaid):**  
-  [`docs/especificacion_tecnica.md`](docs/especificacion_tecnica.md)
-- **Documentos Word de Especificación (`.docx` exportados):**  
-  Los documentos formales en Word se alojan en la carpeta [`docs/`](docs/) (y en sus carpetas respectivas [`Taller3_AVL/docs/`](Taller3_AVL/docs/) y [`Parcial3_Grafos/docs/`](Parcial3_Grafos/docs/)).
+  [`docs/especificacion_tecnica.md`](docs/especificacion_tecnica.md).
 
 ---
 
