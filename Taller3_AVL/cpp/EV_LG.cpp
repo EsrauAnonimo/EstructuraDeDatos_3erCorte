@@ -14,6 +14,7 @@
 #include <iomanip>
 #include <iostream>
 #include <string>
+#include <utility>
 #include <vector>
 
 enum TipoRotacion { NINGUNA, LL, RR, LR, RL };
@@ -122,6 +123,42 @@ private:
         return rebalancear(n);
     }
 
+    Nodo* minimo(Nodo* n) const {
+        while (n != nullptr && n->izq != nullptr) {
+            n = n->izq;
+        }
+        return n;
+    }
+
+    Nodo* eliminarRec(Nodo* n, int clave, bool& eliminado) {
+        if (n == nullptr) {
+            return nullptr;
+        }
+
+        if (clave < n->clave) {
+            n->izq = eliminarRec(n->izq, clave, eliminado);
+        } else if (clave > n->clave) {
+            n->der = eliminarRec(n->der, clave, eliminado);
+        } else {
+            eliminado = true;
+            if (n->izq == nullptr || n->der == nullptr) {
+                Nodo* hijo = n->izq != nullptr ? n->izq : n->der;
+                delete n;
+                return hijo;
+            }
+
+            // Se reemplaza por el menor del subarbol derecho para mantener el orden BST.
+            Nodo* sucesor = minimo(n->der);
+            n->clave = sucesor->clave;
+            n->valor = sucesor->valor;
+            n->activo = sucesor->activo;
+            bool sucesorEliminado = false;
+            n->der = eliminarRec(n->der, sucesor->clave, sucesorEliminado);
+        }
+
+        return rebalancear(n);
+    }
+
     Nodo* buscarNodo(Nodo* n, int clave) const {
         while (n != nullptr && n->clave != clave) {
             n = clave < n->clave ? n->izq : n->der;
@@ -135,6 +172,39 @@ private:
             liberar(n->der);
             delete n;
         }
+    }
+
+    void preOrdenRec(Nodo* n, std::vector<std::pair<int, bool>>& resultado) const {
+        if (n != nullptr) {
+            resultado.emplace_back(n->clave, n->activo);
+            preOrdenRec(n->izq, resultado);
+            preOrdenRec(n->der, resultado);
+        }
+    }
+
+    void inOrdenRec(Nodo* n, std::vector<std::pair<int, bool>>& resultado) const {
+        if (n != nullptr) {
+            inOrdenRec(n->izq, resultado);
+            resultado.emplace_back(n->clave, n->activo);
+            inOrdenRec(n->der, resultado);
+        }
+    }
+
+    void postOrdenRec(Nodo* n, std::vector<std::pair<int, bool>>& resultado) const {
+        if (n != nullptr) {
+            postOrdenRec(n->izq, resultado);
+            postOrdenRec(n->der, resultado);
+            resultado.emplace_back(n->clave, n->activo);
+        }
+    }
+
+    static std::vector<int> soloClaves(const std::vector<std::pair<int, bool>>& nodos) {
+        std::vector<int> claves;
+        claves.reserve(nodos.size());
+        for (const auto& nodo : nodos) {
+            claves.push_back(nodo.first);
+        }
+        return claves;
     }
 
 public:
@@ -168,6 +238,100 @@ public:
         return n != nullptr && n->activo ? n : nullptr;
     }
 
+    bool eliminar(int clave) {
+        bool eliminado = false;
+        raiz = eliminarRec(raiz, clave, eliminado);
+        if (!eliminado) {
+            std::cout << "La clave " << clave << " no existe.\n";
+        }
+        return eliminado;
+    }
+
+    bool desactivar(int clave) {
+        Nodo* n = buscarNodo(raiz, clave);
+        if (n == nullptr) {
+            std::cout << "La clave " << clave << " no existe.\n";
+            return false;
+        }
+        if (!n->activo) {
+            std::cout << "La clave " << clave << " ya estaba inactiva.\n";
+            return false;
+        }
+        n->activo = false;
+        std::cout << "Clave " << clave << " desactivada.\n";
+        return true;
+    }
+
+    bool activar(int clave) {
+        Nodo* n = buscarNodo(raiz, clave);
+        if (n == nullptr) {
+            std::cout << "La clave " << clave << " no existe.\n";
+            return false;
+        }
+        if (n->activo) {
+            std::cout << "La clave " << clave << " ya estaba activa.\n";
+            return false;
+        }
+        n->activo = true;
+        std::cout << "Clave " << clave << " activada.\n";
+        return true;
+    }
+
+    bool modificar(int claveVieja, int claveNueva, const std::string& valorNuevo) {
+        Nodo* anterior = buscarNodo(raiz, claveVieja);
+        if (anterior == nullptr) {
+            std::cout << "La clave " << claveVieja << " no existe.\n";
+            return false;
+        }
+        if (claveNueva == claveVieja) {
+            anterior->valor = valorNuevo.empty() ? anterior->valor : valorNuevo;
+            std::cout << "Valor de la clave " << claveVieja << " actualizado.\n";
+            return true;
+        }
+        if (buscarNodo(raiz, claveNueva) != nullptr) {
+            std::cout << "La clave nueva ya existe.\n";
+            return false;
+        }
+
+        const std::string valorFinal = valorNuevo.empty() ? anterior->valor : valorNuevo;
+        // Eliminar y reinsertar conserva las reglas BST al cambiar la clave.
+        if (!eliminar(claveVieja)) {
+            return false;
+        }
+        insertar(claveNueva, valorFinal);
+        return true;
+    }
+
+    std::vector<int> preOrden() const {
+        return soloClaves(preOrdenConEstado());
+    }
+
+    std::vector<int> inOrden() const {
+        return soloClaves(inOrdenConEstado());
+    }
+
+    std::vector<int> postOrden() const {
+        return soloClaves(postOrdenConEstado());
+    }
+
+    std::vector<std::pair<int, bool>> preOrdenConEstado() const {
+        std::vector<std::pair<int, bool>> resultado;
+        preOrdenRec(raiz, resultado);
+        return resultado;
+    }
+
+    std::vector<std::pair<int, bool>> inOrdenConEstado() const {
+        std::vector<std::pair<int, bool>> resultado;
+        inOrdenRec(raiz, resultado);
+        return resultado;
+    }
+
+    std::vector<std::pair<int, bool>> postOrdenConEstado() const {
+        std::vector<std::pair<int, bool>> resultado;
+        postOrdenRec(raiz, resultado);
+        return resultado;
+    }
+
     bool vacio() const {
         return raiz == nullptr;
     }
@@ -193,13 +357,40 @@ int main() {
     ArbolAVL arbol;
     int opcion = -1;
 
+    const auto leerClave = [](const std::string& mensaje, int& clave) {
+        std::cout << mensaje;
+        if (std::cin >> clave) {
+            return true;
+        }
+        if (!std::cin.eof()) {
+            std::cin.clear();
+            std::cin.ignore(10000, '\n');
+            std::cout << "Clave no valida.\n";
+        }
+        return false;
+    };
+
+    const auto imprimirClaves = [](const std::string& titulo,
+                                   const std::vector<int>& claves) {
+        std::cout << titulo;
+        for (int clave : claves) {
+            std::cout << ' ' << clave;
+        }
+        std::cout << '\n';
+    };
+
     while (opcion != 0) {
         std::cout << "\n=== PRUEBA NUCLEO AVL ===\n"
                   << "1) Insertar clave + valor\n"
-                  << "2) Buscar clave\n"
-                  << "3) Mostrar altura del arbol\n"
-                  << "4) Mostrar log de rotaciones\n"
-                  << "5) Limpiar log\n"
+                  << "2) Eliminar clave\n"
+                  << "3) Desactivar clave\n"
+                  << "4) Activar clave\n"
+                  << "5) Buscar clave\n"
+                  << "6) Modificar clave (vieja -> nueva con valor nuevo)\n"
+                  << "7) Mostrar recorridos\n"
+                  << "8) Mostrar altura del arbol\n"
+                  << "9) Mostrar log de rotaciones\n"
+                  << "10) Limpiar log\n"
                   << "0) Salir\n"
                   << "Opcion: ";
 
@@ -216,11 +407,7 @@ int main() {
         if (opcion == 1) {
             int clave = 0;
             std::string valor;
-            std::cout << "Clave: ";
-            if (!(std::cin >> clave)) {
-                std::cin.clear();
-                std::cin.ignore(10000, '\n');
-                std::cout << "Clave no valida.\n";
+            if (!leerClave("Clave: ", clave)) {
                 continue;
             }
             std::cout << "Valor: ";
@@ -229,11 +416,25 @@ int main() {
             arbol.insertar(clave, valor);
         } else if (opcion == 2) {
             int clave = 0;
-            std::cout << "Clave a buscar: ";
-            if (!(std::cin >> clave)) {
-                std::cin.clear();
-                std::cin.ignore(10000, '\n');
-                std::cout << "Clave no valida.\n";
+            if (!leerClave("Clave a eliminar: ", clave)) {
+                continue;
+            }
+            if (arbol.eliminar(clave)) {
+                std::cout << "Clave " << clave << " eliminada.\n";
+            }
+        } else if (opcion == 3 || opcion == 4) {
+            int clave = 0;
+            if (!leerClave("Clave: ", clave)) {
+                continue;
+            }
+            if (opcion == 3) {
+                arbol.desactivar(clave);
+            } else {
+                arbol.activar(clave);
+            }
+        } else if (opcion == 5) {
+            int clave = 0;
+            if (!leerClave("Clave a buscar: ", clave)) {
                 continue;
             }
             Nodo* encontrado = arbol.buscar(clave);
@@ -243,9 +444,34 @@ int main() {
             } else {
                 std::cout << "La clave no existe o esta inactiva.\n";
             }
-        } else if (opcion == 3) {
+        } else if (opcion == 6) {
+            int claveVieja = 0;
+            int claveNueva = 0;
+            if (!leerClave("Clave actual: ", claveVieja)
+                || !leerClave("Clave nueva: ", claveNueva)) {
+                continue;
+            }
+            std::string valorNuevo;
+            std::cout << "Valor nuevo (vacio conserva el actual): ";
+            std::cin.ignore(10000, '\n');
+            std::getline(std::cin, valorNuevo);
+            arbol.modificar(claveVieja, claveNueva, valorNuevo);
+        } else if (opcion == 7) {
+            imprimirClaves("Pre-orden: ", arbol.preOrden());
+            const std::vector<std::pair<int, bool>> inorden = arbol.inOrdenConEstado();
+            std::cout << "In-orden:  ";
+            for (const auto& nodo : inorden) {
+                if (!nodo.second) {
+                    std::cout << " [" << nodo.first << ']';
+                } else {
+                    std::cout << ' ' << nodo.first;
+                }
+            }
+            std::cout << '\n';
+            imprimirClaves("Post-orden:", arbol.postOrden());
+        } else if (opcion == 8) {
             std::cout << "Altura del arbol: " << arbol.alturaArbol() << '\n';
-        } else if (opcion == 4) {
+        } else if (opcion == 9) {
             const std::vector<std::string>& log = arbol.getLogRotaciones();
             if (log.empty()) {
                 std::cout << "No hay rotaciones registradas.\n";
@@ -254,7 +480,7 @@ int main() {
                     std::cout << evento << '\n';
                 }
             }
-        } else if (opcion == 5) {
+        } else if (opcion == 10) {
             arbol.limpiarLog();
             std::cout << "Log de rotaciones limpiado.\n";
         } else if (opcion != 0) {
