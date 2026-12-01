@@ -167,4 +167,4 @@ python Parcial3_Grafos/python/road_geometry.py
 ## Videos de Sustentación (YouTube)
 
 - **Taller 3 — Árboles AVL (Python + C++):** https://youtu.be/QE10SkyxVaE
-- **Parcial 3 — Grafos PERA (Python):** https://youtu.be/JSHxCjYZ3rE
+- **Parcial 3 — Grafos PERA (Python + c++):** https://youtu.be/JSHxCjYZ3rE
