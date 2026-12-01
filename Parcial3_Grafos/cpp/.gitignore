@@ -1,0 +1,5 @@
+*.exe
+*.o
+*.obj
+data/_test.json
+data/_roundtrip_test.json
