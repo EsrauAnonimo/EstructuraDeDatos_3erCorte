@@ -1,5 +1,9 @@
 #include "grafo.h"
 
+#ifdef _WIN32
+#include <windows.h>
+#endif
+
 #include <algorithm>
 #include <cmath>
 #include <cstdio>
@@ -314,6 +318,10 @@ void mostrarMenu() {
 }
 
 int main() {
+#ifdef _WIN32
+    SetConsoleOutputCP(CP_UTF8);
+    SetConsoleCP(CP_UTF8);
+#endif
     Grafo grafo;
     int opcion = 0;
     do {
